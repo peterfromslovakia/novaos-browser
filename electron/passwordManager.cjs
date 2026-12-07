@@ -147,25 +147,42 @@ function isTrustedSender(event) {
 
 // ── Startup recovery: complete interrupted master-password change ──────────────
 function recoverIfNeeded() {
-  const p  = vaultPath();
-  const mp = p + '.meta';
+  const p     = vaultPath();
+  const mp    = p + '.meta';
   const pNew  = p + '.new';
   const mpNew = mp + '.new';
-  // If BOTH .new files exist, the previous rename was interrupted — complete it
+  const pBak  = p + '.bak';
+  const mpBak = mp + '.bak';
+
   if (fs.existsSync(pNew) && fs.existsSync(mpNew)) {
+    // Both .new files exist: crash before or during the rename pair — complete the swap
     try {
-      // Keep old files as .bak before overwriting
-      if (fs.existsSync(p))  fs.renameSync(p,  p  + '.bak');
-      if (fs.existsSync(mp)) fs.renameSync(mp, mp + '.bak');
+      if (fs.existsSync(p))  fs.renameSync(p,  pBak);
+      if (fs.existsSync(mp)) fs.renameSync(mp, mpBak);
       fs.renameSync(pNew,  p);
       fs.renameSync(mpNew, mp);
       try { fs.chmodSync(p, 0o600); fs.chmodSync(mp, 0o600); } catch {}
-      // Remove backups only after both renames succeed
-      try { fs.unlinkSync(p  + '.bak'); } catch {}
-      try { fs.unlinkSync(mp + '.bak'); } catch {}
+      try { fs.unlinkSync(pBak);  } catch {}
+      try { fs.unlinkSync(mpBak); } catch {}
       console.log('✅ NovaOS Vault: recovered interrupted master password change');
     } catch (e) {
       console.error('⚠️ NovaOS Vault: recovery failed:', e.message);
+    }
+  } else if (!fs.existsSync(pNew) && fs.existsSync(mpNew)) {
+    // Crash F: vault rename completed (p has new content, encrypted with newKey)
+    // but meta rename did not (mp still has old salt) — vault is inconsistent.
+    // Complete the meta rename so the salt matches the vault content.
+    try {
+      fs.renameSync(mpNew, mp);
+      try { fs.chmodSync(mp, 0o600); } catch {}
+      try { fs.unlinkSync(pBak);  } catch {}
+      try { fs.unlinkSync(mpBak); } catch {}
+      console.log('✅ NovaOS Vault: completed interrupted meta rename (Crash F recovery)');
+    } catch (e) {
+      // renameSync failed — restore old vault from backup so old password still works
+      console.error('⚠️ NovaOS Vault: Crash F recovery failed, restoring backup:', e.message);
+      if (fs.existsSync(pBak))  try { fs.copyFileSync(pBak,  p);  } catch {}
+      if (fs.existsSync(mpBak)) try { fs.copyFileSync(mpBak, mp); } catch {}
     }
   }
 }
