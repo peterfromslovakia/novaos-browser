@@ -1,0 +1,10 @@
+
+{
+  "name": "NovaOS Browser 2025",
+  "description": "A high-performance, AI-integrated browser experience inspired by Apple design language, featuring Gemini-powered intelligent search and glassmorphism UI.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone",
+    "geolocation"
+  ]
+}

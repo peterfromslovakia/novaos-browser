@@ -1,0 +1,20 @@
+{
+  "id": "nova.plugin.claude",
+  "name": "Claude AI Assistant",
+  "version": "1.0.0",
+  "description": "Deep Claude integration s page awareness, sumarizácia, preklad, fact-checking",
+  "author": "Anthropic",
+  "permissions": ["readPage", "navigate", "openTab", "clipboard", "storage"],
+  "entrypoint": "plugin.js",
+  "icon": "🤖",
+  "ui": {
+    "sidebar": "sidebar.html",
+    "toolbar": "toolbar.html",
+    "contextMenu": true
+  },
+  "hooks": {
+    "onNavigate": true,
+    "onPageLoad": true,
+    "onTextSelect": true
+  }
+}
