@@ -331,10 +331,10 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
                   <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">Obsah domovskej stránky</h4>
                   <div className="space-y-2">
                     <Row label="Zobraziť rýchle prepojenia">
-                      <Toggle value={true} onChange={() => {}} />
+                      <Toggle value={settings.showQuickLinks !== false} onChange={v => set('showQuickLinks', v)} />
                     </Row>
                     <Row label="Zobraziť uvítaciu obrazovku" sub="Logo a nadpis NovaOS">
-                      <Toggle value={true} onChange={() => {}} />
+                      <Toggle value={settings.showWelcome !== false} onChange={v => set('showWelcome', v)} />
                     </Row>
                   </div>
                 </section>

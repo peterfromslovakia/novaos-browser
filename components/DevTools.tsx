@@ -74,9 +74,14 @@ const DevTools: React.FC<DevToolsProps> = ({ activeTab, onClose, isDarkMode }) =
         } else if (lowerInput === 'status') {
           responseText = `Tab: ${activeTab.title}\nURL: ${activeTab.url}\nLoading: ${activeTab.isLoading}`;
         } else {
-          // eslint-disable-next-line no-eval
-          const result = eval(input);
-          responseText = String(result);
+          // eval is only available in local dev mode (localhost) — disabled in production
+          if (window.location.hostname !== 'localhost') {
+            responseText = '[Konzola je dostupná iba v lokálnom vývojovom režime]';
+          } else {
+            // eslint-disable-next-line no-eval
+            const result = eval(input);
+            responseText = String(result);
+          }
         }
       } catch (err) {
         setLogs(prev => [...prev, newLog, { type: 'error', text: `Uncaught Error: ${err}`, time: new Date().toLocaleTimeString() }]);

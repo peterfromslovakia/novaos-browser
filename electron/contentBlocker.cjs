@@ -14,7 +14,9 @@ const wcIdToTabId = new Map(); // webContentsId -> tabId
 const disabledHosts = new Set();
 let enabled = true;
 let mainWindow = null;
-let blocker = null; // ElectronBlocker instance
+let blocker = null;       // ElectronBlocker instance (null until loadBlocker resolves)
+let _AdRequest = null;    // cached Request class from adblocker-electron
+let _novaSession = null;  // cached session reference for proxy changes
 
 function isTrustedSender(event) {
   return mainWindow && event.sender === mainWindow.webContents;
@@ -137,41 +139,73 @@ async function loadBlocker() {
   return blocker;
 }
 
+// ── Proxy ────────────────────────────────────────────────────────────────────
+async function applyProxySettings() {
+  if (!_novaSession) return;
+  const proxyEnabled = settingsStore.get('proxyEnabled');
+  const proxyUrl     = settingsStore.get('proxyUrl');
+  try {
+    if (proxyEnabled && typeof proxyUrl === 'string' && proxyUrl.trim()) {
+      await _novaSession.setProxy({ proxyRules: proxyUrl.trim() });
+      console.log('✅ NovaOS Proxy: enabled →', proxyUrl.trim());
+    } else {
+      await _novaSession.setProxy({ mode: 'direct' });
+    }
+  } catch (e) {
+    console.warn('⚠️ NovaOS Proxy: setProxy failed:', e.message);
+  }
+}
+
+const TRACKER_DOMAINS = /doubleclick|googlesyndication|googleadservices|amazon-adsystem|taboola|outbrain|criteo|adnxs|rubiconproject|pubmatic|openx|moatads|casalemedia|hotjar|mixpanel|amplitude|heap\.io|fullstory|logrocket|mouseflow|crazyegg|clarity\.ms|pingdom|fingerprintjs/i;
+
 // ── Setup ───────────────────────────────────────────────────────────────────
 async function setup(win) {
   mainWindow = win;
-  const novaSession = session.fromPartition('persist:nova');
+  _novaSession = session.fromPartition('persist:nova');
 
-  // Load filter engine asynchronously (don't block startup)
-  loadBlocker().then(b => {
-    if (!b) return;
+  // Initialize enabled state from persisted settings
+  enabled = settingsStore.get('blockAds') !== false || settingsStore.get('blockTrackers') !== false;
 
-    const { Request } = require('@cliqz/adblocker-electron');
+  // ── 1. Unified onBeforeRequest — registered immediately so HTTPS-only and
+  //       YouTube blocking work before the full filter engine loads ────────────
+  _novaSession.webRequest.onBeforeRequest(
+    { urls: ['http://*/*', 'https://*/*'] },
+    (details, cb) => {
+      const url = details.url;
 
-    // 1. Network request blocking — our own handler for per-site control
-    novaSession.webRequest.onBeforeRequest(
-      { urls: ['http://*/*', 'https://*/*'] },
-      (details, cb) => {
-        if (!enabled) return cb({});
-        const host = getDomain(details.url);
-        if (host && disabledHosts.has(host)) return cb({});
-
-        // Extra YouTube ad network patterns (served from Google infra, not in standard lists)
-        if (YOUTUBE_AD_PATTERNS.some(p => p.test(details.url))) {
-          stats.blocked++;
-          if (host) stats.byDomain[host] = (stats.byDomain[host] || 0) + 1;
-          recordTabBlock(details.webContentsId, host, details.resourceType || 'other');
-          broadcastStats();
-          return cb({ cancel: true });
-        }
-
+      // HTTPS-only: redirect http → https (skip localhost)
+      if (settingsStore.get('httpsOnly') && url.startsWith('http://')) {
         try {
-          const request = Request.fromRawDetails({
-            url: details.url,
+          const u = new URL(url);
+          if (u.hostname !== 'localhost' && u.hostname !== '127.0.0.1' && !u.hostname.endsWith('.localhost')) {
+            return cb({ redirectURL: url.replace(/^http:/, 'https:') });
+          }
+        } catch {}
+      }
+
+      if (!enabled) return cb({});
+
+      const host = getDomain(url);
+      if (host && disabledHosts.has(host)) return cb({});
+
+      // YouTube-specific ad network patterns (before full blocker — works immediately)
+      if (YOUTUBE_AD_PATTERNS.some(p => p.test(url))) {
+        stats.blocked++;
+        if (host) stats.byDomain[host] = (stats.byDomain[host] || 0) + 1;
+        recordTabBlock(details.webContentsId, host, details.resourceType || 'other');
+        broadcastStats();
+        return cb({ cancel: true });
+      }
+
+      // Filter engine blocking (available after loadBlocker() resolves)
+      if (blocker && _AdRequest) {
+        try {
+          const request = _AdRequest.fromRawDetails({
+            url,
             sourceUrl: details.referrer || '',
             type: details.resourceType || 'other',
           });
-          const { match } = b.match(request);
+          const { match } = blocker.match(request);
           if (match) {
             stats.blocked++;
             if (host) stats.byDomain[host] = (stats.byDomain[host] || 0) + 1;
@@ -180,36 +214,65 @@ async function setup(win) {
             return cb({ cancel: true });
           }
         } catch {}
-        stats.allowed++;
-        cb({});
       }
-    );
 
-    console.log('✅ NovaOS Blocker: network blocking active');
+      stats.allowed++;
+      cb({});
+    }
+  );
+
+  // Load filter engine asynchronously — handler picks it up via closure once ready
+  loadBlocker().then(b => {
+    if (b) {
+      _AdRequest = require('@cliqz/adblocker-electron').Request;
+      console.log('✅ NovaOS Blocker: network blocking active');
+    }
   });
 
-  // 2. Strip tracking/fingerprinting headers for all requests
-  novaSession.webRequest.onBeforeSendHeaders(
+  // ── 2. Request headers: privacy hardening + opt-in features ─────────────────
+  _novaSession.webRequest.onBeforeSendHeaders(
     { urls: ['http://*/*', 'https://*/*'] },
     (details, cb) => {
       const h = { ...details.requestHeaders };
+
+      // Always strip IP-forwarding headers (no opt-out — harmless to servers)
       delete h['X-Forwarded-For'];
       delete h['CF-Connecting-IP'];
       delete h['X-Real-Ip'];
-      // Remove fingerprinting headers for known ad/tracker domains
-      if (/doubleclick|googlesyndication|googleadservices|amazon-adsystem|taboola|outbrain|criteo|adnxs|rubiconproject|pubmatic|openx|moatads|casalemedia|hotjar|mixpanel|amplitude|heap\.io|fullstory|logrocket|mouseflow|crazyegg|clarity\.ms|pingdom|fingerprintjs/i.test(details.url)) {
+
+      // Fingerprint protection: strip UA Client Hints
+      if (settingsStore.get('blockFingerprint')) {
+        // Strip for all domains when protection is ON
+        delete h['Sec-CH-UA'];
+        delete h['Sec-CH-UA-Mobile'];
+        delete h['Sec-CH-UA-Platform'];
+        delete h['Sec-CH-UA-Full-Version'];
+        delete h['Sec-CH-UA-Full-Version-List'];
+        delete h['Sec-CH-UA-Arch'];
+        delete h['Sec-CH-UA-Model'];
+        delete h['Sec-CH-UA-WoW64'];
+        delete h['X-Client-Data'];
+      } else if (TRACKER_DOMAINS.test(details.url)) {
+        // Always strip for known ad/tracker domains even without blockFingerprint
         delete h['X-Client-Data'];
         delete h['Sec-CH-UA'];
         delete h['Sec-CH-UA-Mobile'];
         delete h['Sec-CH-UA-Platform'];
         delete h['Sec-CH-UA-Full-Version'];
       }
+
+      // Do Not Track header (opt-in; note: ignored by most ad networks)
+      if (settingsStore.get('doNotTrack')) {
+        h['DNT'] = '1';
+        h['Sec-GPC'] = '1'; // Global Privacy Control (Firefox's approach)
+      }
+
       cb({ requestHeaders: h });
     }
   );
 
-  // 3. Strip tracking response headers
-  novaSession.webRequest.onHeadersReceived(
+  // ── 3. Security response headers ─────────────────────────────────────────────
+  _novaSession.webRequest.onHeadersReceived(
     { urls: ['http://*/*', 'https://*/*'] },
     (details, cb) => {
       const h = { ...details.responseHeaders };
@@ -220,6 +283,20 @@ async function setup(win) {
       cb({ responseHeaders: h });
     }
   );
+
+  // ── 4. Proxy ──────────────────────────────────────────────────────────────────
+  await applyProxySettings();
+
+  // ── 5. Settings change listener ───────────────────────────────────────────────
+  settingsStore.onSettingChange((key) => {
+    if (key === 'blockAds' || key === 'blockTrackers') {
+      enabled = settingsStore.get('blockAds') !== false || settingsStore.get('blockTrackers') !== false;
+      broadcastStats();
+    }
+    if (key === 'proxyEnabled' || key === 'proxyUrl') {
+      applyProxySettings().catch(() => {});
+    }
+  });
 
   console.log('✅ NovaOS Content Blocker initialized');
 }
