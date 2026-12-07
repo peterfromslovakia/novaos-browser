@@ -62,6 +62,10 @@ const App: React.FC = () => {
 
   const [siteStats, setSiteStats] = useState<Record<string, SiteSecurityStats>>({});
 
+  interface AutofillEntry { id: string; username: string; domain: string; }
+  interface AutofillPrompt { domain: string; tabId: string; entries: AutofillEntry[]; singleMatch: boolean; }
+  const [autofillPrompt, setAutofillPrompt] = useState<AutofillPrompt | null>(null);
+
   const [isDarkMode, setIsDarkMode] = useState<boolean>(() => {
     return localStorage.getItem('nova_theme') === 'dark';
   });
@@ -88,6 +92,15 @@ const App: React.FC = () => {
       localStorage.setItem('nova_theme', 'light');
     }
   }, [isDarkMode]);
+
+  // ── Autofill confirmation listener ───────────────────────────────────────────
+  useEffect(() => {
+    const nova = (window as any).nova;
+    if (!nova?.vault?.onAutofillAvailable) return;
+    const cb = (data: AutofillPrompt) => setAutofillPrompt(data);
+    nova.vault.onAutofillAvailable(cb);
+    return () => nova.vault.offAutofillAvailable?.(cb);
+  }, []);
 
   // ── Load settings on startup ──────────────────────────────────
   useEffect(() => {
@@ -438,7 +451,47 @@ const App: React.FC = () => {
         }}
       />
       <VaultModal isOpen={isVaultOpen} onClose={() => setIsVaultOpen(false)} isDarkMode={isDarkMode} />
-      <BookmarksModal 
+
+      {/* ── Autofill confirmation prompt ─── */}
+      {autofillPrompt && (
+        <div className="fixed bottom-10 right-4 z-50 w-80 bg-black/80 backdrop-blur-xl border border-white/20 rounded-2xl shadow-2xl p-4 animate-in slide-in-from-bottom-4">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-full bg-blue-500/20 flex items-center justify-center text-lg flex-shrink-0">🔑</div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-semibold text-white">Vyplniť heslo?</p>
+              <p className="text-xs text-white/50 truncate">{autofillPrompt.domain}</p>
+            </div>
+            <button onClick={() => setAutofillPrompt(null)} className="text-white/30 hover:text-white text-xl leading-none">×</button>
+          </div>
+          <div className="mt-3 space-y-1 max-h-32 overflow-y-auto">
+            {autofillPrompt.entries.map(e => (
+              <button
+                key={e.id}
+                onClick={async () => {
+                  const nova = (window as any).nova;
+                  try {
+                    const { password } = await nova.vault.getPassword(e.id);
+                    if (password) await nova.autofill.fill(autofillPrompt.tabId, e.username, password);
+                  } catch {}
+                  setAutofillPrompt(null);
+                }}
+                className="w-full text-left px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 transition-colors"
+              >
+                <p className="text-sm text-white font-mono truncate">{e.username}</p>
+                <p className="text-xs text-white/40 truncate">{e.domain}</p>
+              </button>
+            ))}
+          </div>
+          <button
+            onClick={() => setAutofillPrompt(null)}
+            className="mt-3 w-full py-2 text-sm text-white/50 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl transition-colors"
+          >
+            Zrušiť
+          </button>
+        </div>
+      )}
+
+      <BookmarksModal
         isOpen={isBookmarksOpen} 
         onClose={() => setIsBookmarksOpen(false)} 
         bookmarks={bookmarks}

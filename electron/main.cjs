@@ -11,11 +11,19 @@ function isTrustedSender(event) {
   return mainWindow && event.sender === mainWindow.webContents;
 }
 
-// ── URL scheme validation — allow only http/https for external navigation ─────
+// ── URL scheme validation — parse with URL constructor, allow only http/https ──
 function isAllowedWebUrl(url) {
   if (!url || typeof url !== 'string') return false;
   if (url === 'nova://home') return true;
-  return /^https?:\/\//i.test(url);
+  try {
+    const u = new URL(url);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch { return false; }
+}
+
+// Extract hostname from a URL string; returns '' on error
+function hostnameOf(url) {
+  try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
 }
 
 const DOH_PROVIDERS = {
@@ -50,6 +58,10 @@ let mainWindow = null;
 /** TAB STATE (main process) */
 const views = new Map(); // tabId -> BrowserView
 let activeTabId = null;
+
+// Pending autofill confirmations: tabId → { domain, confirmedAt }
+// Stored server-side so React UI cannot inject a different domain
+const pendingAutofillFills = new Map();
 
 let _cachedUA = null;
 function getUserAgent() {
@@ -161,6 +173,10 @@ function createOrGetView(tabId) {
   wc.on("did-stop-loading", emitNav);
   wc.on("did-navigate", emitNav);
   wc.on("did-navigate-in-page", emitNav);
+
+  // Clear pending autofill confirmation when page navigates away
+  wc.on("did-navigate", () => { pendingAutofillFills.delete(tabId); });
+  wc.on("did-navigate-in-page", () => { pendingAutofillFills.delete(tabId); });
 
   wc.on("did-fail-load", (e, errorCode, errorDescription, validatedURL) => {
     mainWindow?.webContents.send("tabs:fail", {
@@ -443,39 +459,67 @@ function createWindow() {
     // Find tabId for this BrowserView so React UI can target the fill
     const tabId = [...views.entries()].find(([, v]) => v.webContents === event.sender)?.[0];
     if (!tabId) return;
+    // Record pending confirmation in main process (domain is authoritative here)
+    pendingAutofillFills.set(tabId, { domain, confirmedAt: Date.now() });
     // Forward to React UI for user confirmation — no passwords sent
     mainWindow?.webContents.send('vault:autofillAvailable', {
       domain, tabId,
-      entries, // [{id, username, domain}] only
+      entries, // [{id, username, domain}] only — no passwords
       singleMatch: entries.length === 1,
     });
   });
 
   // autofill:savePrompt — from BrowserView, validated similarly
+  // Password forwarded to React UI for explicit user confirmation (not auto-saved)
   ipcMain.on('autofill:savePrompt', (event, data) => {
     if (event.sender === mainWindow?.webContents) return;
     if (event.senderFrame && event.senderFrame !== event.senderFrame.top) return;
     const senderUrl = event.senderFrame?.url || '';
-    if (!senderUrl || !/^https?:/i.test(senderUrl)) return;
-    let senderDomain;
-    try { senderDomain = new URL(senderUrl).hostname.replace(/^www\./, ''); } catch { return; }
+    if (!senderUrl) return;
+    const senderHostname = hostnameOf(senderUrl);
+    if (!senderHostname) return;
+    // Scheme must be https (do not capture credentials over plain http)
+    try { if (new URL(senderUrl).protocol !== 'https:') return; } catch { return; }
     // Sender domain must match claimed domain exactly
-    if (typeof data.domain !== 'string' || senderDomain !== data.domain) return;
-    // Forward only safe fields — do not expose internal state
+    if (typeof data.domain !== 'string' || senderHostname !== data.domain) return;
+    // Sanitize and forward — React UI requires explicit "Uložiť" button click
     mainWindow?.webContents.send('vault:savePrompt', {
       domain: data.domain,
-      url: data.url,
-      username: data.username,
-      password: data.password,
-      title: typeof data.title === 'string' ? data.title.slice(0, 200) : '',
+      url:    typeof data.url === 'string'      ? data.url.slice(0, 2000)  : '',
+      username: typeof data.username === 'string' ? data.username.slice(0, 320) : '',
+      password: typeof data.password === 'string' ? data.password.slice(0, 1024) : '',
+      title:  typeof data.title === 'string'    ? data.title.slice(0, 200) : '',
     });
   });
 
-  // autofill:fill — from React UI (trusted) → forward to target BrowserView
+  // autofill:fill — from React UI (trusted) → verify pending context → fill BrowserView
   ipcMain.handle('autofill:fill', (event, { tabId, username, password }) => {
     if (!isTrustedSender(event)) return { ok: false };
+
+    const pending = pendingAutofillFills.get(tabId);
+    if (!pending) return { ok: false, error: 'Žiadne čakajúce potvrdenie autofill' };
+
+    // Confirmation expires after 90 seconds
+    if (Date.now() - pending.confirmedAt > 90_000) {
+      pendingAutofillFills.delete(tabId);
+      return { ok: false, error: 'Potvrdenie autofill vypršalo' };
+    }
+
     const view = views.get(tabId);
-    if (!view) return { ok: false };
+    if (!view) { pendingAutofillFills.delete(tabId); return { ok: false }; }
+
+    // Verify the BrowserView's current URL still matches the confirmed domain
+    const currentUrl = view.webContents.getURL();
+    const currentDomain = hostnameOf(currentUrl);
+    if (!currentDomain) { pendingAutofillFills.delete(tabId); return { ok: false }; }
+
+    // Exact match or subdomain of the confirmed domain
+    if (currentDomain !== pending.domain && !currentDomain.endsWith('.' + pending.domain)) {
+      pendingAutofillFills.delete(tabId);
+      return { ok: false, error: 'Doména BrowserView nezodpovedá potvrdenej doméne' };
+    }
+
+    pendingAutofillFills.delete(tabId); // one-time use
     view.webContents.send('autofill:fill', { username, password });
     return { ok: true };
   });
@@ -494,10 +538,12 @@ app.on("activate", () => {
 });
 
 /** IPC API pre React UI */
-ipcMain.handle("tabs:create", async (_e, { tabId, url }) => {
+ipcMain.handle("tabs:create", async (event, { tabId, url }) => {
+  if (!isTrustedSender(event)) return { ok: false };
+  // Validate URL before creating BrowserView (no view for bad URLs)
+  if (url && !isAllowedWebUrl(url)) return { ok: false, error: 'Nepodporovaný protokol' };
   const view = createOrGetView(tabId);
   if (url) {
-    if (!isAllowedWebUrl(url)) return { ok: false, error: 'Nepodporovaný protokol' };
     homeTabs.delete(tabId);
     view.webContents.loadURL(url);
   } else {
@@ -506,11 +552,11 @@ ipcMain.handle("tabs:create", async (_e, { tabId, url }) => {
   return { ok: true };
 });
 
-ipcMain.handle("tabs:activate", async (_e, { tabId }) => {
+ipcMain.handle("tabs:activate", async (event, { tabId }) => {
+  if (!isTrustedSender(event)) return { ok: false };
   activeTabId = tabId;
   const view = createOrGetView(tabId);
   const currentUrl = view.webContents.getURL();
-
   if (homeTabs.has(tabId)) {
     if (mainWindow) mainWindow.setBrowserView(null);
   } else {
@@ -524,56 +570,66 @@ ipcMain.handle("tabs:activate", async (_e, { tabId }) => {
   };
 });
 
-ipcMain.handle("tabs:close", async (_e, { tabId }) => {
+ipcMain.handle("tabs:close", async (event, { tabId }) => {
+  if (!isTrustedSender(event)) return { ok: false };
   destroyTab(tabId);
   return { ok: true };
 });
 
-ipcMain.handle("tabs:navigate", async (_e, { tabId, url }) => {
+ipcMain.handle("tabs:navigate", async (event, { tabId, url }) => {
+  if (!isTrustedSender(event)) return { ok: false };
   if (url === "nova://home") {
     homeTabs.add(tabId);
     if (mainWindow && activeTabId === tabId) mainWindow.setBrowserView(null);
     return { ok: true };
   }
+  // Parse URL with URL constructor for reliable scheme detection
+  let finalUrl;
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') {
+      return { ok: false, error: 'Nepodporovaný protokol' };
+    }
+    finalUrl = url;
+  } catch {
+    // Not a valid URL — treat as bare hostname and add https://
+    if (/\s/.test(url) || url.length === 0) return { ok: false, error: 'Neplatná adresa' };
+    finalUrl = 'https://' + url;
+  }
   homeTabs.delete(tabId);
   const view = createOrGetView(tabId);
-  // Scheme whitelist — only http/https; reject everything else
-  let finalUrl;
-  if (/^https?:\/\//i.test(url)) {
-    finalUrl = url;
-  } else if (/^[a-zA-Z][a-zA-Z0-9+\-.]*:\/\//i.test(url)) {
-    return { ok: false, error: 'Nepodporovaný protokol' };
-  } else {
-    finalUrl = `https://${url}`;
-  }
   try {
     await view.webContents.loadURL(finalUrl);
   } catch {
-    // No HTTP fallback — keep the failed-load state so the user sees the error
+    // No HTTP fallback — let the browser show the error page
   }
   if (activeTabId === tabId) attachActiveView();
   return { ok: true };
 });
 
-ipcMain.handle("tabs:back", async (_e, { tabId }) => {
+ipcMain.handle("tabs:back", async (event, { tabId }) => {
+  if (!isTrustedSender(event)) return { ok: false };
   const view = createOrGetView(tabId);
   if (view.webContents.navigationHistory.canGoBack()) view.webContents.goBack();
   return { ok: true };
 });
 
-ipcMain.handle("tabs:forward", async (_e, { tabId }) => {
+ipcMain.handle("tabs:forward", async (event, { tabId }) => {
+  if (!isTrustedSender(event)) return { ok: false };
   const view = createOrGetView(tabId);
   if (view.webContents.navigationHistory.canGoForward()) view.webContents.goForward();
   return { ok: true };
 });
 
-ipcMain.handle("tabs:reload", async (_e, { tabId }) => {
+ipcMain.handle("tabs:reload", async (event, { tabId }) => {
+  if (!isTrustedSender(event)) return { ok: false };
   const view = createOrGetView(tabId);
   view.webContents.reload();
   return { ok: true };
 });
 
-ipcMain.handle("tabs:hardReload", async (_e, { tabId }) => {
+ipcMain.handle("tabs:hardReload", async (event, { tabId }) => {
+  if (!isTrustedSender(event)) return { ok: false };
   const view = createOrGetView(tabId);
   view.webContents.reloadIgnoringCache();
   return { ok: true };
@@ -601,7 +657,8 @@ ipcMain.handle("session:getCookies", async (event, { url }) => {
 });
 
 // Debug: find ad elements on current page
-ipcMain.handle("debug:findAds", async () => {
+ipcMain.handle("debug:findAds", async (event) => {
+  if (!isTrustedSender(event)) return { error: 'Unauthorized' };
   const v = activeTabId ? views.get(activeTabId) : null;
   if (!v) return { error: 'no view' };
   const result = await v.webContents.executeJavaScript(`
@@ -642,13 +699,15 @@ ipcMain.handle("layout:setBounds", async (event, bounds) => {
 
 // Hide/show BrowserView when modals open — BrowserView is a native layer above React UI
 let viewHidden = false;
-ipcMain.handle("layout:hideView", async () => {
+ipcMain.handle("layout:hideView", async (event) => {
+  if (!isTrustedSender(event)) return { ok: false };
   viewHidden = true;
   const v = activeTabId ? views.get(activeTabId) : null;
   if (v && mainWindow) v.setBounds({ x: 0, y: 0, width: 0, height: 0 });
   return { ok: true };
 });
-ipcMain.handle("layout:showView", async () => {
+ipcMain.handle("layout:showView", async (event) => {
+  if (!isTrustedSender(event)) return { ok: false };
   viewHidden = false;
   const v = activeTabId ? views.get(activeTabId) : null;
   if (v) setViewBounds(v);
@@ -657,25 +716,27 @@ ipcMain.handle("layout:showView", async () => {
 
 // ── Page utilities ────────────────────────────────────────────────────────────
 
-ipcMain.handle("page:openDevTools", async (_e, { tabId }) => {
+ipcMain.handle("page:openDevTools", async (event, { tabId }) => {
+  if (!isTrustedSender(event)) return { ok: false };
   const v = views.get(tabId);
   if (!v) return { ok: false };
   v.webContents.openDevTools({ mode: 'detach' });
   return { ok: true };
 });
 
-ipcMain.handle("page:viewSource", async (_e, { tabId }) => {
+ipcMain.handle("page:viewSource", async (event, { tabId }) => {
+  if (!isTrustedSender(event)) return { ok: false };
   const v = views.get(tabId);
   if (!v) return { ok: false };
   const url = v.webContents.getURL();
   if (!url || url === 'about:blank') return { ok: false };
-  // Open view-source: in a new native window (Chromium built-in)
   const srcWin = new BrowserWindow({ width: 1100, height: 800, title: `Zdrojový kód — ${url}` });
   srcWin.loadURL(`view-source:${url}`);
   return { ok: true };
 });
 
-ipcMain.handle("page:screenshot", async (_e, { tabId }) => {
+ipcMain.handle("page:screenshot", async (event, { tabId }) => {
+  if (!isTrustedSender(event)) return { ok: false, error: 'Unauthorized' };
   const v = views.get(tabId);
   if (!v) return { ok: false, error: 'Žiadna aktívna karta' };
   try {
@@ -708,14 +769,18 @@ ipcMain.handle("page:screenshot", async (_e, { tabId }) => {
   }
 });
 
-ipcMain.handle("app:openExternal", async (_e, url) => {
+ipcMain.handle("app:openExternal", async (event, url) => {
+  if (!isTrustedSender(event)) return { ok: false };
+  // Only open http/https URLs externally to prevent protocol abuse
+  if (!isAllowedWebUrl(url)) return { ok: false, error: 'Nepodporovaný protokol' };
   await shell.openExternal(url);
   return { ok: true };
 });
 
 ipcMain.handle("app:getVersion", async () => app.getVersion());
 
-ipcMain.handle("app:showSaveDialog", async (_e, { filename }) => {
+ipcMain.handle("app:showSaveDialog", async (event, { filename }) => {
+  if (!isTrustedSender(event)) return { canceled: true };
   if (!mainWindow) return { canceled: true };
   const result = await dialog.showSaveDialog(mainWindow, {
     defaultPath: filename,
@@ -724,12 +789,16 @@ ipcMain.handle("app:showSaveDialog", async (_e, { filename }) => {
   return result;
 });
 
-ipcMain.handle("window:getState", async () => ({
-  isMaximized: mainWindow?.isMaximized() ?? false,
-  isFullScreen: mainWindow?.isFullScreen() ?? false,
-}));
+ipcMain.handle("window:getState", async (event) => {
+  if (!isTrustedSender(event)) return { isMaximized: false, isFullScreen: false };
+  return {
+    isMaximized: mainWindow?.isMaximized() ?? false,
+    isFullScreen: mainWindow?.isFullScreen() ?? false,
+  };
+});
 
-ipcMain.handle("app:checkUpdate", async () => {
+ipcMain.handle("app:checkUpdate", async (event) => {
+  if (!isTrustedSender(event)) return { current: '', latest: '', hasUpdate: false };
   const https = require('https');
   const currentVersion = app.getVersion();
   return new Promise(resolve => {

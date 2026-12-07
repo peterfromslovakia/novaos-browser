@@ -10,6 +10,11 @@ async function getClient(): Promise<Anthropic> {
   return _client;
 }
 
+async function getModel(): Promise<string> {
+  const nova = (window as any).nova;
+  return (await nova?.settings?.get?.('aiModel')) || 'claude-sonnet-4-5';
+}
+
 // Invalidate client when key changes so next call re-reads from safeStorage
 export function invalidateApiKey() { _client = null; }
 
@@ -30,9 +35,9 @@ export async function askClaude(
   stream: StreamCallback
 ): Promise<void> {
   try {
-    const client = await getClient();
+    const [client, model] = await Promise.all([getClient(), getModel()]);
     const response = await client.messages.stream({
-      model: 'claude-sonnet-5-5',
+      model,
       max_tokens: 2048,
       system: systemPrompt,
       messages: messages.map(m => ({
@@ -56,9 +61,9 @@ export async function askClaude(
 }
 
 export async function summarizePage(url: string, title: string): Promise<string> {
-  const client = await getClient();
+  const [client, model] = await Promise.all([getClient(), getModel()]);
   const response = await client.messages.create({
-    model: 'claude-sonnet-5-5',
+    model,
     max_tokens: 512,
     messages: [{
       role: 'user',
