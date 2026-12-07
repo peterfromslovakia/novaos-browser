@@ -26,6 +26,11 @@ nova-api-key.enc
 .DS_Store
 Thumbs.db
 
+# Test / scratch scripts (never commit these)
+nova-google-test.mjs
+nova-test*.mjs
+nova-*-test*.mjs
+
 # Logs
 *.log
 npm-debug.log*
