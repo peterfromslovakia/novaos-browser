@@ -190,13 +190,13 @@ function createOrGetView(tabId) {
       errorDescription,
     });
 
-    // HTTPS-only fallback: if we redirected http→https and the HTTPS load failed,
-    // ask the user whether to continue on HTTP instead of leaving them on a broken page
-    if (settingsStore.get('httpsOnly') && validatedURL?.startsWith('https://')) {
+    // HTTPS-only fallback: if this was our http→https redirect and the HTTPS load failed,
+    // offer HTTP only after explicit user confirmation.
+    // Skip ERR_ABORTED (-3) — user cancelled; skip if wcId not tracked.
+    if (settingsStore.get('httpsOnly') && errorCode !== -3 && validatedURL?.startsWith('https://')) {
       try {
-        const httpUrl = validatedURL.replace(/^https:/, 'http:');
-        if (contentBlocker.wasHttpsOnlyRedirected(httpUrl)) {
-          contentBlocker.clearHttpsOnlyRedirect(httpUrl);
+        const originalHttp = contentBlocker.consumeHttpsOnlyRedirect(wc.id, validatedURL);
+        if (originalHttp) {
           if (!mainWindow) return;
           const { hostname } = new URL(validatedURL);
           const { response } = await dialog.showMessageBox(mainWindow, {
@@ -208,7 +208,7 @@ function createOrGetView(tabId) {
             message: `${hostname} nepodporuje HTTPS`,
             detail: 'Pokračovanie na HTTP nie je šifrované. Tvoje dáta môžu byť viditeľné tretím stranám.',
           });
-          if (response === 0) wc.loadURL(httpUrl);
+          if (response === 0) wc.loadURL(originalHttp);
         }
       } catch {}
     }
@@ -396,6 +396,20 @@ function createWindow() {
   mainWindow.on("leave-full-screen", relayoutView);
   mainWindow.on("move", relayoutView);
 
+  // Clear renderer-side browsing history when clearHistoryOnExit is on.
+  // Done here (before window destruction) so executeJavaScript is always reachable.
+  // On non-macOS, windows close before before-quit fires, so this is the only
+  // reliable place. On macOS Cmd+Q, before-quit fires first (window still open)
+  // then close fires — both paths end up here.
+  mainWindow.on("close", () => {
+    if (!settingsStore.get('clearHistoryOnExit')) return;
+    if (!mainWindow?.webContents?.isDestroyed()) {
+      mainWindow.webContents
+        .executeJavaScript("localStorage.removeItem('nova_history_v1')")
+        .catch(() => {});
+    }
+  });
+
   // ── Global keyboard shortcuts ─────────────────────────────────
   app.whenReady().then(() => {
     globalShortcut.register('CommandOrControl+T', () => {
@@ -477,7 +491,10 @@ function createWindow() {
   };
   // Always block: fingerprinting risk or high-security sensitivity
   const PERM_ALWAYS_BLOCK = new Set(['midi', 'midiSysex', 'clipboard-read', 'payment']);
-  // Always allow: cosmetic/safe
+  // Always allow — intentional:
+  //   fullscreen: industry standard (video players, games); user can exit with Esc/F11.
+  //   pointerLock: required by web games; user can exit with Esc; Chromium requires a user gesture.
+  //   clipboard-sanitized-write: permits controlled paste (site supplies text, never reads clipboard).
   const PERM_ALWAYS_ALLOW = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write']);
   // Session-scoped memory: `${origin}:${permission}` → true/false
   const permissionDecisions = new Map();
@@ -518,6 +535,28 @@ function createWindow() {
       if (checkboxChecked) permissionDecisions.set(memKey, granted);
       callback(granted);
     } catch { callback(false); }
+  });
+
+  // ── Screen sharing source selection (Electron 17+) ────────────────────────────
+  // setPermissionRequestHandler controls whether the site may request display media.
+  // setDisplayMediaRequestHandler controls WHAT actually gets shared (source picker).
+  // Without this handler, Electron auto-shows the OS picker — which bypasses our
+  // per-setting and session-memory checks. With it, we have full control.
+  novaSession.setDisplayMediaRequestHandler(async (request, callback) => {
+    const setting = settingsStore.get('defaultScreenCapture') || 'block';
+    if (setting === 'block') return callback({}); // reject — no sources
+
+    // For 'ask': check session memory set by the permission handler above
+    if (setting === 'ask') {
+      let origin = '';
+      try { origin = new URL(request.frame?.url || '').origin; } catch {}
+      const remembered = permissionDecisions.get(`${origin}:display-capture`);
+      if (remembered === false) return callback({}); // remembered deny
+      // remembered true or not yet decided: fall through to system picker
+    }
+
+    // Allow with the OS system picker so the user explicitly selects a window/screen
+    callback({}, { useSystemPicker: true });
   });
 
   // ── Autofill: BrowserView → main → React UI (secure relay) ──────────────────
@@ -657,16 +696,15 @@ app.on('before-quit', async (event) => {
   _clearingOnQuit = true;
   try {
     const s = session.fromPartition('persist:nova');
-    // Clear website session data (cookies, site localStorage, IndexedDB, etc.)
-    // This does NOT affect the React renderer's localStorage (bookmarks, theme, settings).
+    // Clear website session data (BrowserView cookies, site localStorage, IndexedDB, cache).
+    // Does NOT touch the React renderer's localStorage (bookmarks, theme — different partition).
+    // Vault and settings are stored as files in userData, completely outside session storage.
+    // The renderer's nova_history_v1 is cleared in mainWindow's 'close' handler instead,
+    // because on non-macOS mainWindow is already destroyed by the time before-quit fires.
     await s.clearStorageData({
       storages: ['cookies', 'localstorage', 'sessionstorage', 'indexdb', 'websql', 'serviceworkers', 'cachestorage'],
     });
     await s.clearCache();
-    // Clear browsing history from the React renderer's localStorage.
-    // nova_bookmarks_v2 and nova_theme are intentionally NOT removed here.
-    // Vault and settings are stored as files in userData, not in session storage.
-    mainWindow?.webContents.executeJavaScript("localStorage.removeItem('nova_history_v1')").catch(() => {});
   } catch {}
   app.quit();
 });

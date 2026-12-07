@@ -18,8 +18,10 @@ let blocker = null;       // ElectronBlocker instance (null until loadBlocker re
 let _AdRequest = null;    // cached Request class from adblocker-electron
 let _novaSession = null;  // cached session reference for proxy changes
 
-// Track HTTP URLs we redirected to HTTPS so did-fail-load can offer HTTP fallback
-const httpsOnlyRedirected = new Set();
+// Per-webContents HTTPS-only redirect tracking.
+// Map<wcId, Map<httpsUrl, {httpUrl, at}>> — entries expire after 30 s and are consumed on use.
+// Keyed by wcId so concurrent tabs cannot trigger each other's fallback dialogs.
+const httpsOnlyRedirected = new Map();
 
 function isTrustedSender(event) {
   return mainWindow && event.sender === mainWindow.webContents;
@@ -177,13 +179,18 @@ async function setup(win) {
       const url = details.url;
 
       // HTTPS-only: redirect http → https (skip localhost).
-      // Record the original URL so did-fail-load can offer an HTTP fallback.
+      // Record per-webContents so did-fail-load can offer an HTTP fallback for the right tab.
       if (settingsStore.get('httpsOnly') && url.startsWith('http://')) {
         try {
           const u = new URL(url);
           if (u.hostname !== 'localhost' && u.hostname !== '127.0.0.1' && !u.hostname.endsWith('.localhost')) {
-            httpsOnlyRedirected.add(url);
-            return cb({ redirectURL: url.replace(/^http:/, 'https:') });
+            const httpsUrl = url.replace(/^http:/, 'https:');
+            const wcId = details.webContentsId;
+            if (wcId !== undefined) {
+              if (!httpsOnlyRedirected.has(wcId)) httpsOnlyRedirected.set(wcId, new Map());
+              httpsOnlyRedirected.get(wcId).set(httpsUrl, { httpUrl: url, at: Date.now() });
+            }
+            return cb({ redirectURL: httpsUrl });
           }
         } catch {}
       }
@@ -561,12 +568,18 @@ ipcMain.handle('privacy:updateFilters', async (event) => {
   }
 });
 
-// Called by main.cjs did-fail-load to check if a failed HTTPS URL was our redirect
-function wasHttpsOnlyRedirected(httpUrl) {
-  return httpsOnlyRedirected.has(httpUrl);
-}
-function clearHttpsOnlyRedirect(httpUrl) {
-  httpsOnlyRedirected.delete(httpUrl);
+// Called by main.cjs did-fail-load.
+// Returns the original http:// URL if wcId+httpsUrl was our redirect and not expired; null otherwise.
+// Consumes the entry — will not match again for the same tab+URL.
+function consumeHttpsOnlyRedirect(wcId, httpsUrl) {
+  const inner = httpsOnlyRedirected.get(wcId);
+  if (!inner) return null;
+  const entry = inner.get(httpsUrl);
+  if (!entry) return null;
+  inner.delete(httpsUrl);
+  if (inner.size === 0) httpsOnlyRedirected.delete(wcId);
+  if (Date.now() - entry.at > 30_000) return null; // 30 s expiry
+  return entry.httpUrl;
 }
 
-module.exports = { setup, attachToView, getStats: () => ({ ...stats, enabled }), wasHttpsOnlyRedirected, clearHttpsOnlyRedirect };
+module.exports = { setup, attachToView, getStats: () => ({ ...stats, enabled }), consumeHttpsOnlyRedirect };
