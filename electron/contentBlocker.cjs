@@ -36,6 +36,8 @@ function getDomain(url) {
 // not a full public-suffix-list implementation, but correct for the vast majority of sites.
 function registrableDomain(hostname) {
   if (!hostname) return '';
+  // IPv4 and IPv6 addresses — treat the literal address as its own domain
+  if (/^[\d.]+$/.test(hostname) || hostname.startsWith('[')) return hostname;
   const parts = hostname.replace(/^www\./, '').split('.');
   if (parts.length <= 2) return parts.join('.');
   const sld = parts[parts.length - 2];

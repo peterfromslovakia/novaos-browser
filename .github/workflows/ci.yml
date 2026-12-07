@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  typecheck-and-build:
+    name: TypeScript + Build
+    runs-on: macos-latest  # macOS runner — Electron native modules require matching platform
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript check
+        run: npx tsc --noEmit
+
+      - name: Vite build
+        run: npm run build
+
+      # Note: `npm run dist` (Electron Builder packaging + signing) is intentionally
+      # excluded from CI. Code signing and notarization require Apple Developer
+      # credentials (Developer ID certificate, App Store Connect API key) which must
+      # be stored as GitHub Actions secrets and are only used in a dedicated release
+      # workflow. See docs/release.md (TODO) for the release process.
