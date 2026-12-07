@@ -75,10 +75,11 @@ const DEFAULTS = {
   addressBarSuggestions: true,
 
   // Permissions (per-site stored separately; these are global defaults)
-  defaultNotifications: 'ask',
-  defaultLocation:      'ask',
-  defaultCamera:        'ask',
-  defaultMicrophone:    'ask',
+  defaultNotifications:  'ask',
+  defaultLocation:       'ask',
+  defaultCamera:         'ask',
+  defaultMicrophone:     'ask',
+  defaultScreenCapture:  'block', // screen sharing: block by default (high sensitivity)
   defaultPopups:        'block',
 
   // Network

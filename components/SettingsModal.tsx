@@ -383,10 +383,10 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
                     <Row label="Blokovanie sledovačov" sub="EasyPrivacy + uBlock Privacy">
                       <Toggle value={settings.blockTrackers as boolean} onChange={v => set('blockTrackers', v)} />
                     </Row>
-                    <Row label="Ochrana pred odtlačkom" sub="Canvas, WebGL, Audio fingerprint">
+                    <Row label="Ochrana pred odtlačkom" sub="Skrýva UA Client Hints (Sec-CH-UA). Canvas/WebGL nie je zatiaľ blokované.">
                       <Toggle value={settings.blockFingerprint as boolean} onChange={v => set('blockFingerprint', v)} />
                     </Row>
-                    <Row label="Povinné HTTPS" sub="Presmerovanie HTTP → HTTPS">
+                    <Row label="Povinné HTTPS" sub="Presmeruje HTTP → HTTPS. Pri nedostupnom HTTPS sa zobrazí varovanie a možnosť pokračovať.">
                       <Toggle value={settings.httpsOnly as boolean} onChange={v => set('httpsOnly', v)} />
                     </Row>
                     <Row label="Hlavička Do Not Track">
@@ -397,7 +397,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
                 <section>
                   <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">História & Cookies</h4>
                   <div className="space-y-2">
-                    <Row label="Vymazať históriu pri zatvorení">
+                    <Row label="Vymazať históriu pri zatvorení" sub="Históriu prehliadania, cookies a cache. Záložky, nastavenia a vault sa zachovajú.">
                       <Toggle value={settings.clearHistoryOnExit as boolean} onChange={v => set('clearHistoryOnExit', v)} />
                     </Row>
                     <Row label="Správanie cookies">
@@ -540,20 +540,21 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
             {/* ── POVOLENIA ── */}
             {activeTab === 'permissions' && (
               <div className="space-y-6 animate-in slide-in-from-right-4 duration-300">
-                <p className="text-xs text-white/40">Predvolené povolenia pre všetky webové stránky. Konkrétne stránky môžu mať vlastné nastavenia.</p>
+                <p className="text-xs text-white/40">Predvolené povolenia pre všetky webové stránky. Pri "Opýtať sa" si môžeš zapamätať rozhodnutie pre konkrétnu stránku. MIDI, schránka (čítanie) a platby sú vždy zablokované.</p>
                 {[
-                  { key: 'defaultNotifications', label: 'Oznámenia', icon: '🔔' },
-                  { key: 'defaultLocation',       label: 'Poloha',    icon: '📍' },
-                  { key: 'defaultCamera',          label: 'Kamera',   icon: '📷' },
-                  { key: 'defaultMicrophone',      label: 'Mikrofón', icon: '🎤' },
-                  { key: 'defaultPopups',          label: 'Pop-up okná', icon: '🪟' },
+                  { key: 'defaultNotifications',  label: 'Oznámenia',           icon: '🔔' },
+                  { key: 'defaultLocation',        label: 'Poloha',              icon: '📍' },
+                  { key: 'defaultCamera',          label: 'Kamera',              icon: '📷' },
+                  { key: 'defaultMicrophone',      label: 'Mikrofón',            icon: '🎤' },
+                  { key: 'defaultScreenCapture',   label: 'Zdieľanie obrazovky', icon: '🖥' },
+                  { key: 'defaultPopups',          label: 'Pop-up okná',         icon: '🪟' },
                 ].map(p => (
                   <Row key={p.key} label={`${p.icon} ${p.label}`}>
-                    <select value={(settings[p.key] as string) || 'ask'}
+                    <select value={(settings[p.key] as string) || (p.key === 'defaultScreenCapture' ? 'block' : 'ask')}
                       onChange={e => set(p.key, e.target.value)}
                       className={`border rounded-xl px-3 py-2 text-xs outline-none ${sel}`}>
                       <option value="allow">Vždy povoliť</option>
-                      <option value="ask">Vždy sa opýtať</option>
+                      <option value="ask">Opýtať sa</option>
                       <option value="block">Vždy blokovať</option>
                     </select>
                   </Row>
@@ -579,16 +580,15 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
                         <option value="claude-opus-4-5">Claude Opus (najpresnejší)</option>
                       </select>
                     </Row>
-                    <Row label="Súkromný režim AI" sub="AI nevidí obsah stránky">
+                    <Row label="Súkromný režim AI" sub="Blokuje automatickú sumarizáciu stránky. Správy, ktoré píšeš do chatu, sa posielajú vždy.">
                       <Toggle value={settings.aiPrivateMode as boolean} onChange={v => set('aiPrivateMode', v)} />
                     </Row>
-                    <Row label="Kontext AI">
-                      <select value={(settings.aiContextWindow as string) || 'page'}
+                    <Row label="História chatu">
+                      <select value={(settings.aiContextWindow as string) || 'session'}
                         onChange={e => set('aiContextWindow', e.target.value)}
                         className={`border rounded-xl px-3 py-2 text-xs outline-none ${sel}`}>
-                        <option value="page">Aktuálna stránka</option>
-                        <option value="session">Celá relácia</option>
-                        <option value="none">Žiadny kontext</option>
+                        <option value="session">Celá relácia (história chatu)</option>
+                        <option value="none">Bez histórie (len aktuálna správa)</option>
                       </select>
                     </Row>
                   </div>

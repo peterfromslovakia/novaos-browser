@@ -182,13 +182,36 @@ function createOrGetView(tabId) {
   wc.on("did-navigate", () => { pendingAutofillFills.delete(tabId); });
   wc.on("did-navigate-in-page", () => { pendingAutofillFills.delete(tabId); });
 
-  wc.on("did-fail-load", (e, errorCode, errorDescription, validatedURL) => {
+  wc.on("did-fail-load", async (e, errorCode, errorDescription, validatedURL) => {
     mainWindow?.webContents.send("tabs:fail", {
       tabId,
       url: validatedURL || wc.getURL(),
       errorCode,
       errorDescription,
     });
+
+    // HTTPS-only fallback: if we redirected http→https and the HTTPS load failed,
+    // ask the user whether to continue on HTTP instead of leaving them on a broken page
+    if (settingsStore.get('httpsOnly') && validatedURL?.startsWith('https://')) {
+      try {
+        const httpUrl = validatedURL.replace(/^https:/, 'http:');
+        if (contentBlocker.wasHttpsOnlyRedirected(httpUrl)) {
+          contentBlocker.clearHttpsOnlyRedirect(httpUrl);
+          if (!mainWindow) return;
+          const { hostname } = new URL(validatedURL);
+          const { response } = await dialog.showMessageBox(mainWindow, {
+            type: 'warning',
+            buttons: ['Pokračovať na HTTP', 'Zrušiť'],
+            defaultId: 1,
+            cancelId: 1,
+            title: 'HTTPS nie je dostupné',
+            message: `${hostname} nepodporuje HTTPS`,
+            detail: 'Pokračovanie na HTTP nie je šifrované. Tvoje dáta môžu byť viditeľné tretím stranám.',
+          });
+          if (response === 0) wc.loadURL(httpUrl);
+        }
+      } catch {}
+    }
   });
 
   // Favicon updates
@@ -443,33 +466,57 @@ function createWindow() {
   }
 
   // ── Permission request handler: enforce global defaults from settings ─────────
-  // 'allow' → grant, 'block' → deny, 'ask' → native dialog
+  // 'allow' → grant, 'block' → deny, 'ask' → Electron app dialog with per-origin session memory
   const PERM_SETTINGS = {
-    notifications: 'defaultNotifications',
-    geolocation:   'defaultLocation',
-    camera:        'defaultCamera',
-    microphone:    'defaultMicrophone',
-    display:       'defaultCamera',    // screen capture → camera setting
+    notifications:                'defaultNotifications',
+    geolocation:                  'defaultLocation',
+    camera:                       'defaultCamera',
+    microphone:                   'defaultMicrophone',
+    'display-capture':            'defaultScreenCapture', // screen sharing — separate from camera
+    media:                        'defaultCamera',         // legacy name used by some Chromium internals
   };
+  // Always block: fingerprinting risk or high-security sensitivity
+  const PERM_ALWAYS_BLOCK = new Set(['midi', 'midiSysex', 'clipboard-read', 'payment']);
+  // Always allow: cosmetic/safe
+  const PERM_ALWAYS_ALLOW = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write']);
+  // Session-scoped memory: `${origin}:${permission}` → true/false
+  const permissionDecisions = new Map();
+
   novaSession.setPermissionRequestHandler(async (webContents, permission, callback) => {
+    if (PERM_ALWAYS_ALLOW.has(permission)) return callback(true);
+    if (PERM_ALWAYS_BLOCK.has(permission)) return callback(false);
+
     const settingKey = PERM_SETTINGS[permission];
-    const setting = settingKey ? settingsStore.get(settingKey) : 'block';
+    const setting = settingKey ? (settingsStore.get(settingKey) || 'ask') : 'block';
     if (setting === 'allow') return callback(true);
     if (setting === 'block') return callback(false);
-    // 'ask' → native OS dialog (non-blocking)
+
+    // 'ask': check per-origin session memory first
+    let origin = '';
+    try { origin = new URL(webContents.getURL()).origin; } catch {}
+    const memKey = `${origin}:${permission}`;
+    if (permissionDecisions.has(memKey)) return callback(permissionDecisions.get(memKey));
+
     if (!mainWindow) return callback(false);
+    const permNames = {
+      notifications: 'Oznámenia', geolocation: 'Poloha',
+      camera: 'Kamera', microphone: 'Mikrofón',
+      'display-capture': 'Zdieľanie obrazovky', media: 'Kamera / Mikrofón',
+    };
     try {
-      let origin = '';
-      try { origin = new URL(webContents.getURL()).hostname; } catch {}
-      const { response } = await dialog.showMessageBox(mainWindow, {
+      const { response, checkboxChecked } = await dialog.showMessageBox(mainWindow, {
         type: 'question',
         buttons: ['Povoliť', 'Blokovať'],
         defaultId: 1,
         cancelId: 1,
+        checkboxLabel: 'Zapamätať si pre túto stránku',
+        checkboxChecked: false,
         title: 'Povolenie',
-        message: `Stránka "${origin || 'neznáma'}" žiada o prístup: ${permission}`,
+        message: `"${origin || 'Neznáma stránka'}" žiada o prístup: ${permNames[permission] || permission}`,
       });
-      callback(response === 0);
+      const granted = response === 0;
+      if (checkboxChecked) permissionDecisions.set(memKey, granted);
+      callback(granted);
     } catch { callback(false); }
   });
 
@@ -610,11 +657,15 @@ app.on('before-quit', async (event) => {
   _clearingOnQuit = true;
   try {
     const s = session.fromPartition('persist:nova');
+    // Clear website session data (cookies, site localStorage, IndexedDB, etc.)
+    // This does NOT affect the React renderer's localStorage (bookmarks, theme, settings).
     await s.clearStorageData({
       storages: ['cookies', 'localstorage', 'sessionstorage', 'indexdb', 'websql', 'serviceworkers', 'cachestorage'],
     });
     await s.clearCache();
-    // Also clear localStorage-based browsing history (stored by React in renderer)
+    // Clear browsing history from the React renderer's localStorage.
+    // nova_bookmarks_v2 and nova_theme are intentionally NOT removed here.
+    // Vault and settings are stored as files in userData, not in session storage.
     mainWindow?.webContents.executeJavaScript("localStorage.removeItem('nova_history_v1')").catch(() => {});
   } catch {}
   app.quit();
