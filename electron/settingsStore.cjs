@@ -43,6 +43,10 @@ const DEFAULTS = {
   askDownloadPath:  false,
   language:         'sk',
 
+  // Home page display
+  showQuickLinks: true,
+  showWelcome:    true,
+
   // Quick links on home page
   quickLinks: [
     { id: '1', name: 'Google',    url: 'https://google.com',    icon: 'G' },

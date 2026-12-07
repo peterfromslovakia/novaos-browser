@@ -442,6 +442,37 @@ function createWindow() {
     novaSession.setPreloads?.([...new Set([...existing, ytPreload, afPreload])]);
   }
 
+  // ── Permission request handler: enforce global defaults from settings ─────────
+  // 'allow' → grant, 'block' → deny, 'ask' → native dialog
+  const PERM_SETTINGS = {
+    notifications: 'defaultNotifications',
+    geolocation:   'defaultLocation',
+    camera:        'defaultCamera',
+    microphone:    'defaultMicrophone',
+    display:       'defaultCamera',    // screen capture → camera setting
+  };
+  novaSession.setPermissionRequestHandler(async (webContents, permission, callback) => {
+    const settingKey = PERM_SETTINGS[permission];
+    const setting = settingKey ? settingsStore.get(settingKey) : 'block';
+    if (setting === 'allow') return callback(true);
+    if (setting === 'block') return callback(false);
+    // 'ask' → native OS dialog (non-blocking)
+    if (!mainWindow) return callback(false);
+    try {
+      let origin = '';
+      try { origin = new URL(webContents.getURL()).hostname; } catch {}
+      const { response } = await dialog.showMessageBox(mainWindow, {
+        type: 'question',
+        buttons: ['Povoliť', 'Blokovať'],
+        defaultId: 1,
+        cancelId: 1,
+        title: 'Povolenie',
+        message: `Stránka "${origin || 'neznáma'}" žiada o prístup: ${permission}`,
+      });
+      callback(response === 0);
+    } catch { callback(false); }
+  });
+
   // ── Autofill: BrowserView → main → React UI (secure relay) ──────────────────
   // autofill:request comes from BrowserView preload — validate origin strictly
   ipcMain.on('autofill:request', (event, { domain }) => {
@@ -568,6 +599,25 @@ app.on("window-all-closed", () => {
 
 app.on("activate", () => {
   if (BrowserWindow.getAllWindows().length === 0) createWindow();
+});
+
+// Clear session data on quit when user has enabled clearHistoryOnExit
+let _clearingOnQuit = false;
+app.on('before-quit', async (event) => {
+  if (_clearingOnQuit) return; // avoid re-entry
+  if (!settingsStore.get('clearHistoryOnExit')) return;
+  event.preventDefault();
+  _clearingOnQuit = true;
+  try {
+    const s = session.fromPartition('persist:nova');
+    await s.clearStorageData({
+      storages: ['cookies', 'localstorage', 'sessionstorage', 'indexdb', 'websql', 'serviceworkers', 'cachestorage'],
+    });
+    await s.clearCache();
+    // Also clear localStorage-based browsing history (stored by React in renderer)
+    mainWindow?.webContents.executeJavaScript("localStorage.removeItem('nova_history_v1')").catch(() => {});
+  } catch {}
+  app.quit();
 });
 
 /** IPC API pre React UI */

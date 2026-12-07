@@ -27,14 +27,25 @@ const AIAssistant: React.FC = () => {
   useEffect(() => {
     const handleSummary = async (e: CustomEvent) => {
       const { url, title } = e.detail;
-      setIsTyping(true);
+      const nova = (window as any).nova;
 
+      // Respect aiPrivateMode — when on, AI must not see page content
+      const privateMode = await nova?.settings?.get?.('aiPrivateMode');
+      if (privateMode) {
+        setMessages(prev => [...prev, {
+          role: 'assistant',
+          content: '🔒 Súkromný režim AI je zapnutý — obsah stránky sa neodosiela poskytovateľovi AI.',
+          timestamp: Date.now()
+        }]);
+        return;
+      }
+
+      setIsTyping(true);
       const result = await runAgent({
         role: 'page-analyst',
         prompt: `Zhrň stránku ${title}`,
         context: { url, title }
       });
-
       setMessages(prev => [...prev, {
         role: 'assistant',
         content: `**📄 Page Analysis: ${title}**\n\n${result.result}`,
@@ -68,10 +79,13 @@ const AIAssistant: React.FC = () => {
     setIsTyping(true);
     setStreamingText('');
 
-    const claudeMessages: ClaudeMessage[] = messages
-      .filter(m => !m.isStreaming)
-      .map(m => ({ role: m.role, content: m.content }));
-    claudeMessages.push({ role: 'user', content: userContent });
+    // aiContextWindow: 'none' → no history; 'session'/'page' → include history
+    const nova = (window as any).nova;
+    const ctxWindow = await nova?.settings?.get?.('aiContextWindow') || 'session';
+    const history: ClaudeMessage[] = ctxWindow === 'none'
+      ? []
+      : messages.filter(m => !m.isStreaming).map(m => ({ role: m.role as 'user' | 'assistant', content: m.content }));
+    const claudeMessages: ClaudeMessage[] = [...history, { role: 'user', content: userContent }];
 
     await askClaude(claudeMessages, SYSTEM_PROMPT, {
       onToken: (token) => {

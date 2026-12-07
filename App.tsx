@@ -33,6 +33,8 @@ const App: React.FC = () => {
   const [tabWcIds, setTabWcIds] = useState<Record<string, number>>({});
   const [tabBlockedStats, setTabBlockedStats] = useState<Record<number, { blocked: number; byDomain: { domain: string; count: number; types: string[] }[] }>>({});
   const [showBlockedPopover, setShowBlockedPopover] = useState(false);
+  const [showQuickLinks, setShowQuickLinks] = useState(true);
+  const [showWelcome, setShowWelcome] = useState(true);
   const [quickLinks, setQuickLinks] = useState([
     { id: '1', name: 'Google',    url: 'https://google.com',    icon: 'G' },
     { id: '2', name: 'YouTube',   url: 'https://youtube.com',   icon: 'Y' },
@@ -111,6 +113,8 @@ const App: React.FC = () => {
       if (s.homepage)      setHomepage(s.homepage as string);
       if (s.searchEngine)  setSearchEngine(s.searchEngine as string);
       if (s.darkMode !== undefined) setIsDarkMode(s.darkMode as boolean);
+      if (s.showQuickLinks !== undefined) setShowQuickLinks(s.showQuickLinks as boolean);
+      if (s.showWelcome !== undefined) setShowWelcome(s.showWelcome as boolean);
     });
   }, []);
 
@@ -583,14 +587,17 @@ const App: React.FC = () => {
             {activeTab.url === 'nova://home' ? (
               /* Home page — rendered by React when no real site loaded */
               <div className={`flex-1 flex flex-col items-center justify-start p-8 overflow-y-auto no-scrollbar ${isDarkMode ? 'bg-black/80' : 'bg-[#f5f5f7]/90'}`}>
-                <div className="mt-16 mb-12 flex flex-col items-center animate-fade-in">
-                   <div className="w-24 h-24 mb-6 bg-gradient-to-br from-blue-500 via-indigo-500 to-purple-600 rounded-[2.5rem] flex items-center justify-center shadow-2xl ring-4 ring-white/10">
+                {showWelcome && (
+                  <div className="mt-16 mb-12 flex flex-col items-center animate-fade-in">
+                    <div className="w-24 h-24 mb-6 bg-gradient-to-br from-blue-500 via-indigo-500 to-purple-600 rounded-[2.5rem] flex items-center justify-center shadow-2xl ring-4 ring-white/10">
                       <div className="text-white scale-[1.5]"><ICONS.Home /></div>
-                   </div>
-                   <h1 className="text-5xl font-extrabold tracking-tight">NovaOS <span className="text-blue-600">Pro</span></h1>
-                   <p className="mt-4 font-semibold text-xl opacity-40">The Intelligence-First Browser</p>
-                </div>
-                <div className={`w-full max-w-4xl grid gap-6 px-4 ${quickLinks.length <= 4 ? 'grid-cols-2 md:grid-cols-4' : 'grid-cols-2 md:grid-cols-4 lg:grid-cols-5'}`}>
+                    </div>
+                    <h1 className="text-5xl font-extrabold tracking-tight">NovaOS <span className="text-blue-600">Pro</span></h1>
+                    <p className="mt-4 font-semibold text-xl opacity-40">The Intelligence-First Browser</p>
+                  </div>
+                )}
+                {showQuickLinks && (
+                <div className={`w-full max-w-4xl grid gap-6 px-4 ${!showWelcome ? 'mt-16' : ''} ${quickLinks.length <= 4 ? 'grid-cols-2 md:grid-cols-4' : 'grid-cols-2 md:grid-cols-4 lg:grid-cols-5'}`}>
                   {quickLinks.map(site => (
                     <button
                       key={site.id}
@@ -610,6 +617,7 @@ const App: React.FC = () => {
                     <span className="text-sm font-bold uppercase tracking-widest">Pridať</span>
                   </button>
                 </div>
+                )}
               </div>
             ) : (
               /* Real website — BrowserView occupies this space via Electron */
