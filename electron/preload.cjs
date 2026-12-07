@@ -152,11 +152,13 @@ contextBridge.exposeInMainWorld('nova', {
     offSavePrompt:          (cb) => ipcRenderer.removeListener('vault:savePrompt', cb),
     offPickAccount:         (cb) => ipcRenderer.removeListener('vault:pickAccount', cb),
     offAutofillAvailable:   (cb) => ipcRenderer.removeListener('vault:autofillAvailable', cb),
+    // Confirm save-prompt: sends token; main process retrieves stored password from pendingSavePrompts
+    confirmSavePrompt: (token, username) => ipcRenderer.invoke('vault:confirmSavePrompt', { token, username }),
   },
 
-  // Autofill — React UI triggers fill after user confirms (trusted sender)
+  // Autofill — React UI sends only tabId + entryId; main process fetches password from vault
   autofill: {
-    fill: (tabId, username, password) => ipcRenderer.invoke('autofill:fill', { tabId, username, password }),
+    fill: (tabId, entryId) => ipcRenderer.invoke('autofill:fill', { tabId, entryId }),
   },
 });
 
