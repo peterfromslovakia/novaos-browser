@@ -321,25 +321,56 @@ function setupIPC() {
 
     const newSalt   = crypto.randomBytes(32);
     const newKey    = await deriveKey(newPassword, newSalt);
-    vaultKey        = newKey;
-    vaultData.salt  = newSalt.toString('base64');
-    saveVaultToDisk();
-    // Write new salt to .meta so next unlock uses correct salt
-    const metaPath  = vaultPath() + '.meta';
-    fs.writeFileSync(metaPath, JSON.stringify({ salt: newSalt.toString('base64'), v: 1 }), { mode: 0o600 });
-    try { fs.chmodSync(metaPath, 0o600); } catch {}
+    // Write new vault + meta atomically via tmp→rename so a crash leaves old files intact
+    const p        = vaultPath();
+    const mp       = p + '.meta';
+    const tmpP     = p + '.tmp';
+    const tmpMp    = mp + '.tmp';
+    try {
+      const json = JSON.stringify({ ...vaultData, salt: newSalt.toString('base64') });
+      const { iv, enc, tag } = aesEncrypt(newKey, json);
+      fs.writeFileSync(tmpP,  JSON.stringify({ v: 1, iv: iv.toString('base64'), enc: enc.toString('base64'), tag: tag.toString('base64') }), { mode: 0o600 });
+      fs.writeFileSync(tmpMp, JSON.stringify({ salt: newSalt.toString('base64'), v: 1 }), { mode: 0o600 });
+      fs.renameSync(tmpP,  p);
+      fs.renameSync(tmpMp, mp);
+      try { fs.chmodSync(p, 0o600); fs.chmodSync(mp, 0o600); } catch {}
+    } catch (e) {
+      // Clean up temp files on failure; old vault remains intact
+      try { fs.unlinkSync(tmpP);  } catch {}
+      try { fs.unlinkSync(tmpMp); } catch {}
+      return { ok: false, error: 'Zápis vaultu zlyhal: ' + e.message };
+    }
+    vaultKey       = newKey;
+    vaultData      = { ...vaultData, salt: newSalt.toString('base64') };
     storeKeySecurely(newKey);
     return { ok: true };
+  });
+
+  // Forward autofill fill command from React UI → specific BrowserView
+  ipcMain.handle('autofill:fill', (event, { tabId, username, password }) => {
+    if (!isTrustedSender(event)) return { ok: false };
+    return { ok: true, dispatched: true }; // main.cjs handles the actual BrowserView send
   });
 
   console.log('✅ NovaOS Password Manager: IPC handlers registered');
 }
 
+// ── Direct vault lookup for main process use (no IPC, vault must be unlocked) ─
+function getEntriesForDomain(domain) {
+  if (!vaultKey || !vaultData || !domain) return [];
+  return (vaultData.entries || []).filter(e =>
+    e.domain === domain ||
+    e.domain?.endsWith('.' + domain) ||
+    domain.endsWith('.' + (e.domain || ''))
+  ).map(e => ({ id: e.id, username: e.username, domain: e.domain }));
+}
+
+function isUnlocked() { return !!vaultKey; }
+
 // ── Setup ─────────────────────────────────────────────────────────────────────
 function setup(win) {
   mainWindow = win;
 
-  // Auto-lock on Mac sleep
   powerMonitor.on('suspend', lock);
   powerMonitor.on('lock-screen', lock);
 
@@ -347,4 +378,4 @@ function setup(win) {
   console.log('✅ NovaOS Password Manager initialized');
 }
 
-module.exports = { setup };
+module.exports = { setup, getEntriesForDomain, isUnlocked };

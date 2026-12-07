@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { ICONS } from '../constants';
+import { invalidateApiKey } from '../services/claudeService';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -64,6 +65,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
   const [updateProgress, setUpdateProgress] = useState<{ done: number; total: number; name?: string; status?: string } | null>(null);
   const [newListUrl, setNewListUrl]   = useState('');
   const [newListName, setNewListName] = useState('');
+  const [apiKeyInput, setApiKeyInput] = useState('');
+  const [apiKeyHas, setApiKeyHas]     = useState(false);
   const nova = (window as any).nova;
 
   // Theme-aware input classes
@@ -77,6 +80,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
   useEffect(() => {
     if (isOpen && !loaded) {
       nova.settings.getAll().then((s: Settings) => { setSettings(s); setLoaded(true); });
+      nova.settings.hasApiKey?.().then((has: boolean) => setApiKeyHas(has));
     }
   }, [isOpen]);
 
@@ -591,14 +595,32 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
                 </section>
                 <section>
                   <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">API Kľúč</h4>
-                  <input
-                    type="password"
-                    value={(settings.aiApiKey as string) || ''}
-                    onChange={e => set('aiApiKey', e.target.value)}
-                    placeholder="sk-ant-..."
-                    className={`w-full border rounded-xl px-4 py-3 text-sm outline-none ${inp}`}
-                  />
-                  <p className="text-[10px] text-white/30 mt-2">Ponechajte prázdne pre použitie vstavaného kľúča.</p>
+                  <div className="flex gap-2">
+                    <input
+                      type="password"
+                      value={apiKeyInput}
+                      onChange={e => setApiKeyInput(e.target.value)}
+                      placeholder={apiKeyHas ? '••••••••••••••••' : 'sk-ant-...'}
+                      className={`flex-1 border rounded-xl px-4 py-3 text-sm outline-none ${inp}`}
+                    />
+                    <button
+                      onClick={async () => {
+                        if (!apiKeyInput.trim()) return;
+                        await nova.settings.setApiKey(apiKeyInput.trim());
+                        invalidateApiKey();
+                        setApiKeyHas(true);
+                        setApiKeyInput('');
+                        setSaved(true);
+                        setTimeout(() => setSaved(false), 1800);
+                      }}
+                      className="px-4 py-3 rounded-xl bg-blue-500 text-white text-sm font-semibold hover:bg-blue-600 transition-colors"
+                    >
+                      Uložiť
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-white/30 mt-2">
+                    {apiKeyHas ? 'API kľúč je uložený v systémovom úložisku (macOS Keychain).' : 'Kľúč sa uloží zašifrovaný v macOS Keychain.'}
+                  </p>
                 </section>
               </div>
             )}

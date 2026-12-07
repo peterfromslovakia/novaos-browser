@@ -16,6 +16,10 @@ let enabled = true;
 let mainWindow = null;
 let blocker = null; // ElectronBlocker instance
 
+function isTrustedSender(event) {
+  return mainWindow && event.sender === mainWindow.webContents;
+}
+
 function getDomain(url) {
   try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
 }
@@ -401,9 +405,13 @@ function attachToView(webContents, tabId) {
 }
 
 // ── IPC handlers ────────────────────────────────────────────────────────────
-ipcMain.handle('privacy:getStats', () => ({ ...stats, enabled }));
+ipcMain.handle('privacy:getStats', (event) => {
+  if (!isTrustedSender(event)) return { blocked: 0, allowed: 0, byDomain: {}, enabled };
+  return { ...stats, enabled };
+});
 
-ipcMain.handle('privacy:getTabStats', (_e, { wcId }) => {
+ipcMain.handle('privacy:getTabStats', (event, { wcId }) => {
+  if (!isTrustedSender(event)) return { blocked: 0, byDomain: [] };
   const ts = tabStats.get(wcId) || { blocked: 0, byDomain: {} };
   return {
     blocked: ts.blocked,
@@ -414,32 +422,40 @@ ipcMain.handle('privacy:getTabStats', (_e, { wcId }) => {
   };
 });
 
-ipcMain.handle('privacy:resetStats', () => {
+ipcMain.handle('privacy:resetStats', (event) => {
+  if (!isTrustedSender(event)) return { ok: false };
   stats.blocked = 0; stats.allowed = 0; stats.byDomain = {};
   broadcastStats();
   return { ok: true };
 });
 
-ipcMain.handle('privacy:setEnabled', (_e, { value }) => {
+ipcMain.handle('privacy:setEnabled', (event, { value }) => {
+  if (!isTrustedSender(event)) return { ok: false };
   enabled = !!value;
   broadcastStats();
   return { ok: true };
 });
 
-ipcMain.handle('privacy:disableForSite', (_e, { host }) => {
+ipcMain.handle('privacy:disableForSite', (event, { host }) => {
+  if (!isTrustedSender(event)) return { ok: false };
   if (host) disabledHosts.add(host);
   return { ok: true };
 });
 
-ipcMain.handle('privacy:enableForSite', (_e, { host }) => {
+ipcMain.handle('privacy:enableForSite', (event, { host }) => {
+  if (!isTrustedSender(event)) return { ok: false };
   if (host) disabledHosts.delete(host);
   return { ok: true };
 });
 
-ipcMain.handle('privacy:getDisabledSites', () => [...disabledHosts]);
+ipcMain.handle('privacy:getDisabledSites', (event) => {
+  if (!isTrustedSender(event)) return [];
+  return [...disabledHosts];
+});
 
-// Update filter lists (can be called from browser UI)
-ipcMain.handle('privacy:updateFilters', async () => {
+// Update filter lists (from React UI only)
+ipcMain.handle('privacy:updateFilters', async (event) => {
+  if (!isTrustedSender(event)) return { ok: false };
   const cacheDir = path.join(app.getPath('userData'), 'nova-blocker');
   const cachePath = path.join(cacheDir, 'engine.bin');
   try { fs.unlinkSync(cachePath); } catch {}

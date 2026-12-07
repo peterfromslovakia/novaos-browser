@@ -1,19 +1,45 @@
 'use strict';
-const { app, ipcMain } = require('electron');
+const { app, ipcMain, safeStorage } = require('electron');
+const fs   = require('node:fs');
+const path = require('node:path');
 
 let _mainWindow = null;
 function isTrustedSender(event) {
   return _mainWindow && event.sender === _mainWindow.webContents;
 }
-const fs   = require('node:fs');
-const path = require('node:path');
 
+// ── API key stored in system keychain via safeStorage ─────────────────────────
+const API_KEY_PATH = () => path.join(app.getPath('userData'), 'nova-api-key.enc');
+
+function loadApiKey() {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return '';
+    const enc = fs.readFileSync(API_KEY_PATH());
+    return safeStorage.decryptString(enc);
+  } catch {
+    return '';
+  }
+}
+
+function saveApiKey(key) {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return false;
+    const enc = safeStorage.encryptString(key || '');
+    fs.writeFileSync(API_KEY_PATH(), enc, { mode: 0o600 });
+    try { fs.chmodSync(API_KEY_PATH(), 0o600); } catch {}
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ── Settings (never includes aiApiKey) ───────────────────────────────────────
 const DEFAULTS = {
   // General
   homepage:         'nova://home',
-  startupBehavior:  'newTab',       // 'newTab' | 'homepage' | 'lastSession'
-  searchEngine:     'google',       // 'google' | 'bing' | 'duckduckgo' | 'ecosia' | 'startpage'
-  downloadPath:     '',             // '' = default Downloads folder
+  startupBehavior:  'newTab',
+  searchEngine:     'google',
+  downloadPath:     '',
   askDownloadPath:  false,
   language:         'sk',
 
@@ -27,8 +53,8 @@ const DEFAULTS = {
 
   // Appearance
   darkMode:         false,
-  accentColor:      'blue',         // 'blue' | 'purple' | 'green' | 'red' | 'orange'
-  fontSize:         'medium',       // 'small' | 'medium' | 'large'
+  accentColor:      'blue',
+  fontSize:         'medium',
   compactTabs:      true,
 
   // Privacy
@@ -37,7 +63,7 @@ const DEFAULTS = {
   blockFingerprint: false,
   httpsOnly:        false,
   clearHistoryOnExit: false,
-  cookieBehavior:   'standard',     // 'standard' | 'strict' | 'custom'
+  cookieBehavior:   'standard',
   doNotTrack:       true,
 
   // Search
@@ -45,7 +71,7 @@ const DEFAULTS = {
   addressBarSuggestions: true,
 
   // Permissions (per-site stored separately; these are global defaults)
-  defaultNotifications: 'ask',      // 'allow' | 'block' | 'ask'
+  defaultNotifications: 'ask',
   defaultLocation:      'ask',
   defaultCamera:        'ask',
   defaultMicrophone:    'ask',
@@ -53,16 +79,15 @@ const DEFAULTS = {
 
   // Network
   dnsOverHttps:     false,
-  dnsProvider:      'cloudflare',   // 'cloudflare' | 'google' | 'quad9' | 'custom'
+  dnsProvider:      'cloudflare',
   customDnsUrl:     '',
   proxyEnabled:     false,
   proxyUrl:         '',
 
-  // AI
+  // AI — aiApiKey is NOT here; it lives in safeStorage
   aiModel:          'claude-sonnet-4-5',
-  aiApiKey:         '',
   aiPrivateMode:    true,
-  aiContextWindow:  'page',         // 'page' | 'session' | 'none'
+  aiContextWindow:  'page',
 
   // Filter lists
   filterLists: [
@@ -79,6 +104,15 @@ const DEFAULTS = {
   ],
 };
 
+// Keys that must never appear in IPC responses
+const SENSITIVE_KEYS = new Set(['aiApiKey']);
+
+function stripSensitive(obj) {
+  const out = { ...obj };
+  for (const k of SENSITIVE_KEYS) delete out[k];
+  return out;
+}
+
 let settings = { ...DEFAULTS };
 
 function settingsPath() {
@@ -88,7 +122,14 @@ function settingsPath() {
 function load() {
   try {
     const raw = fs.readFileSync(settingsPath(), 'utf8');
-    settings = { ...DEFAULTS, ...JSON.parse(raw) };
+    const loaded = JSON.parse(raw);
+    // Migrate legacy plain-text aiApiKey → safeStorage, then drop it from JSON
+    if (loaded.aiApiKey) {
+      saveApiKey(loaded.aiApiKey);
+      delete loaded.aiApiKey;
+      fs.writeFileSync(settingsPath(), JSON.stringify(loaded, null, 2), { encoding: 'utf8', mode: 0o600 });
+    }
+    settings = { ...DEFAULTS, ...stripSensitive(loaded) };
   } catch {
     settings = { ...DEFAULTS };
   }
@@ -97,7 +138,8 @@ function load() {
 function save() {
   try {
     const p = settingsPath();
-    fs.writeFileSync(p, JSON.stringify(settings, null, 2), { encoding: 'utf8', mode: 0o600 });
+    // Never persist sensitive keys
+    fs.writeFileSync(p, JSON.stringify(stripSensitive(settings), null, 2), { encoding: 'utf8', mode: 0o600 });
     try { fs.chmodSync(p, 0o600); } catch {}
   } catch (e) {
     console.error('⚠️ Settings save error:', e.message);
@@ -117,25 +159,59 @@ function setup(win) {
   _mainWindow = win || null;
   load();
 
-  ipcMain.handle('settings:getAll',  (event)            => {
+  ipcMain.handle('settings:getAll', (event) => {
     if (!isTrustedSender(event)) return {};
-    return { ...settings };
+    return stripSensitive({ ...settings });
   });
-  ipcMain.handle('settings:get',     (event, key)       => isTrustedSender(event) ? settings[key] : undefined);
-  ipcMain.handle('settings:set',     (event, key, val)  => {
+
+  ipcMain.handle('settings:get', (event, key) => {
+    if (!isTrustedSender(event)) return undefined;
+    if (SENSITIVE_KEYS.has(key)) return undefined;
+    return settings[key];
+  });
+
+  ipcMain.handle('settings:set', (event, key, val) => {
     if (!isTrustedSender(event)) return { ok: false };
+    if (SENSITIVE_KEYS.has(key)) return { ok: false, error: 'Use settings:setApiKey for the API key' };
     settings[key] = val; save(); onChange(key); return { ok: true };
   });
-  ipcMain.handle('settings:setMany', (event, updates)   => {
+
+  ipcMain.handle('settings:setMany', (event, updates) => {
     if (!isTrustedSender(event)) return { ok: false };
-    Object.assign(settings, updates); save(); Object.keys(updates).forEach(onChange); return { ok: true };
+    const safe = stripSensitive(updates);
+    Object.assign(settings, safe); save(); Object.keys(safe).forEach(onChange); return { ok: true };
   });
-  ipcMain.handle('settings:reset',   (event)            => {
+
+  ipcMain.handle('settings:reset', (event) => {
     if (!isTrustedSender(event)) return { ok: false };
     settings = { ...DEFAULTS }; save(); return { ok: true };
+  });
+
+  // API key — stored in system keychain
+  ipcMain.handle('settings:setApiKey', (event, key) => {
+    if (!isTrustedSender(event)) return { ok: false };
+    const ok = saveApiKey(key);
+    return { ok };
+  });
+
+  ipcMain.handle('settings:hasApiKey', (event) => {
+    if (!isTrustedSender(event)) return false;
+    return loadApiKey().length > 0;
+  });
+
+  // Expose key to trusted renderer (renderer makes API calls directly via SDK)
+  ipcMain.handle('settings:getApiKey', (event) => {
+    if (!isTrustedSender(event)) return '';
+    return loadApiKey();
   });
 
   console.log('✅ NovaOS Settings Store initialized');
 }
 
-module.exports = { setup, get: (k) => settings[k], getAll: () => ({ ...settings }), onSettingChange };
+module.exports = {
+  setup,
+  get: (k) => SENSITIVE_KEYS.has(k) ? undefined : settings[k],
+  getAll: () => stripSensitive({ ...settings }),
+  getApiKey: loadApiKey,
+  onSettingChange,
+};

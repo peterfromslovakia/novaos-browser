@@ -6,6 +6,18 @@ const settingsStore   = require("./settingsStore.cjs");
 
 console.log("✅ NovaOS main.cjs LOADED (BrowserView Tabs) -", new Date().toISOString());
 
+// ── Trusted sender guard ──────────────────────────────────────────────────────
+function isTrustedSender(event) {
+  return mainWindow && event.sender === mainWindow.webContents;
+}
+
+// ── URL scheme validation — allow only http/https for external navigation ─────
+function isAllowedWebUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  if (url === 'nova://home') return true;
+  return /^https?:\/\//i.test(url);
+}
+
 const DOH_PROVIDERS = {
   cloudflare: ['https://1.1.1.1/dns-query', 'https://1.0.0.1/dns-query'],
   google:     ['https://8.8.8.8/dns-query',  'https://8.8.4.4/dns-query'],
@@ -187,8 +199,9 @@ function createOrGetView(tabId) {
     });
   });
 
-  // New window → open in new tab (global 800ms cooldown across ALL tabs)
+  // New window → open in new tab (http/https only, global 800ms cooldown)
   wc.setWindowOpenHandler(({ url }) => {
+    if (!isAllowedWebUrl(url)) return { action: "deny" };
     const now = Date.now();
     if (now - lastGlobalOpenTime < 800) return { action: "deny" };
     lastGlobalOpenTime = now;
@@ -409,12 +422,62 @@ function createWindow() {
     novaSession.setPreloads?.([...new Set([...existing, ytPreload, afPreload])]);
   }
 
-  // Forward autofill events from BrowserViews → React UI
-  ipcMain.on('autofill:savePrompt', (_e, data) => {
-    mainWindow?.webContents.send('vault:savePrompt', data);
+  // ── Autofill: BrowserView → main → React UI (secure relay) ──────────────────
+  // autofill:request comes from BrowserView preload — validate origin strictly
+  ipcMain.on('autofill:request', (event, { domain }) => {
+    // Must NOT be mainWindow
+    if (event.sender === mainWindow?.webContents) return;
+    // Main frame only — reject sub-frame requests
+    if (event.senderFrame && event.senderFrame !== event.senderFrame.top) return;
+    // Sender URL must be http/https
+    const senderUrl = event.senderFrame?.url || '';
+    if (!senderUrl || !/^https?:/i.test(senderUrl)) return;
+    // Claimed domain must match sender hostname (no domain spoofing)
+    let senderDomain;
+    try { senderDomain = new URL(senderUrl).hostname.replace(/^www\./, ''); } catch { return; }
+    if (senderDomain !== domain && !senderDomain.endsWith('.' + domain)) return;
+    // Look up vault directly in main process (no IPC round-trip, no password exposed)
+    if (!passwordManager.isUnlocked()) return;
+    const entries = passwordManager.getEntriesForDomain(domain);
+    if (!entries.length) return;
+    // Find tabId for this BrowserView so React UI can target the fill
+    const tabId = [...views.entries()].find(([, v]) => v.webContents === event.sender)?.[0];
+    if (!tabId) return;
+    // Forward to React UI for user confirmation — no passwords sent
+    mainWindow?.webContents.send('vault:autofillAvailable', {
+      domain, tabId,
+      entries, // [{id, username, domain}] only
+      singleMatch: entries.length === 1,
+    });
   });
-  ipcMain.on('autofill:pickAccount', (_e, data) => {
-    mainWindow?.webContents.send('vault:pickAccount', data);
+
+  // autofill:savePrompt — from BrowserView, validated similarly
+  ipcMain.on('autofill:savePrompt', (event, data) => {
+    if (event.sender === mainWindow?.webContents) return;
+    if (event.senderFrame && event.senderFrame !== event.senderFrame.top) return;
+    const senderUrl = event.senderFrame?.url || '';
+    if (!senderUrl || !/^https?:/i.test(senderUrl)) return;
+    let senderDomain;
+    try { senderDomain = new URL(senderUrl).hostname.replace(/^www\./, ''); } catch { return; }
+    // Sender domain must match claimed domain exactly
+    if (typeof data.domain !== 'string' || senderDomain !== data.domain) return;
+    // Forward only safe fields — do not expose internal state
+    mainWindow?.webContents.send('vault:savePrompt', {
+      domain: data.domain,
+      url: data.url,
+      username: data.username,
+      password: data.password,
+      title: typeof data.title === 'string' ? data.title.slice(0, 200) : '',
+    });
+  });
+
+  // autofill:fill — from React UI (trusted) → forward to target BrowserView
+  ipcMain.handle('autofill:fill', (event, { tabId, username, password }) => {
+    if (!isTrustedSender(event)) return { ok: false };
+    const view = views.get(tabId);
+    if (!view) return { ok: false };
+    view.webContents.send('autofill:fill', { username, password });
+    return { ok: true };
   });
 }
 
@@ -434,6 +497,7 @@ app.on("activate", () => {
 ipcMain.handle("tabs:create", async (_e, { tabId, url }) => {
   const view = createOrGetView(tabId);
   if (url) {
+    if (!isAllowedWebUrl(url)) return { ok: false, error: 'Nepodporovaný protokol' };
     homeTabs.delete(tabId);
     view.webContents.loadURL(url);
   } else {
@@ -473,22 +537,19 @@ ipcMain.handle("tabs:navigate", async (_e, { tabId, url }) => {
   }
   homeTabs.delete(tabId);
   const view = createOrGetView(tabId);
-  // Scheme whitelist — only http/https allowed for external navigation
+  // Scheme whitelist — only http/https; reject everything else
   let finalUrl;
   if (/^https?:\/\//i.test(url)) {
     finalUrl = url;
   } else if (/^[a-zA-Z][a-zA-Z0-9+\-.]*:\/\//i.test(url)) {
-    // Block any other protocol (javascript:, file:, data:, ftp:, etc.)
     return { ok: false, error: 'Nepodporovaný protokol' };
   } else {
     finalUrl = `https://${url}`;
   }
   try {
     await view.webContents.loadURL(finalUrl);
-  } catch (e) {
-    if (finalUrl.startsWith("https://")) {
-      await view.webContents.loadURL(finalUrl.replace("https://", "http://")).catch(() => {});
-    }
+  } catch {
+    // No HTTP fallback — keep the failed-load state so the user sees the error
   }
   if (activeTabId === tabId) attachActiveView();
   return { ok: true };
@@ -518,19 +579,22 @@ ipcMain.handle("tabs:hardReload", async (_e, { tabId }) => {
   return { ok: true };
 });
 
-ipcMain.handle("session:clearCookies", async () => {
+ipcMain.handle("session:clearCookies", async (event) => {
+  if (!isTrustedSender(event)) return { ok: false };
   const s = session.fromPartition('persist:nova');
   await s.clearStorageData({ storages: ['cookies', 'localstorage', 'sessionstorage', 'indexdb', 'websql', 'serviceworkers', 'cachestorage'] });
   return { ok: true };
 });
 
-ipcMain.handle("session:clearCache", async () => {
+ipcMain.handle("session:clearCache", async (event) => {
+  if (!isTrustedSender(event)) return { ok: false };
   const s = session.fromPartition('persist:nova');
   await s.clearCache();
   return { ok: true };
 });
 
-ipcMain.handle("session:getCookies", async (_e, { url }) => {
+ipcMain.handle("session:getCookies", async (event, { url }) => {
+  if (!isTrustedSender(event)) return [];
   const s = session.fromPartition('persist:nova');
   const cookies = await s.cookies.get(url ? { url } : {});
   return cookies.map(c => ({ name: c.name, domain: c.domain, path: c.path, secure: c.secure, httpOnly: c.httpOnly, session: c.session, expirationDate: c.expirationDate }));
@@ -568,8 +632,8 @@ ipcMain.handle("debug:findAds", async () => {
   return result;
 });
 
-ipcMain.handle("layout:setBounds", async (_e, bounds) => {
-  // bounds: {x,y,width,height}
+ipcMain.handle("layout:setBounds", async (event, bounds) => {
+  if (!isTrustedSender(event)) return { ok: false };
   lastBounds = bounds;
   const v = activeTabId ? views.get(activeTabId) : null;
   if (v && !viewHidden) setViewBounds(v);

@@ -1,9 +1,13 @@
 import Anthropic from '@anthropic-ai/sdk';
 
-const client = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY || '',
-  dangerouslyAllowBrowser: true,
-});
+let _client: Anthropic | null = null;
+async function getClient(): Promise<Anthropic> {
+  if (_client) return _client;
+  const nova = (window as any).nova;
+  const key = (await nova?.settings?.getApiKey?.()) || process.env.ANTHROPIC_API_KEY || '';
+  _client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
+  return _client;
+}
 
 export type AgentRole = 'page-analyst' | 'research' | 'privacy' | 'autocomplete';
 
@@ -48,6 +52,7 @@ export async function runAgent(task: AgentTask): Promise<AgentResult> {
     userPrompt = `Kontext:\n${contextStr}\n\nÚloha: ${task.prompt}`;
   }
 
+  const client = await getClient();
   const response = await client.messages.create({
     model: 'claude-sonnet-5-5',
     max_tokens: 1024,

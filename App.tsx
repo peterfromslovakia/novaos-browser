@@ -300,19 +300,8 @@ const App: React.FC = () => {
 
   const activeTab = tabs.find(t => t.id === activeTabId) || tabs[0];
 
-  const generateRandomStats = useCallback((url: string): SiteSecurityStats => {
-    if (url === 'nova://home') return { adsBlocked: 0, trackersBlocked: 0, cookiesBlocked: 0, threatsDetected: 0, blockedList: [] };
-    const seed = url.length;
-    return {
-      adsBlocked: Math.floor((seed * 1.5) % 24),
-      trackersBlocked: Math.floor((seed * 0.7) % 12),
-      cookiesBlocked: Math.floor((seed * 0.3) % 8),
-      threatsDetected: seed % 5 === 0 ? 1 : 0,
-      blockedList: ['doubleclick.net', 'google-analytics.com', 'facebook.com/tr', 'amazon-adsystem.com'].slice(0, seed % 4 + 1)
-    };
-  }, []);
-
-  const activeSecurityStats = siteStats[activeTab.url] || generateRandomStats(activeTab.url);
+  const EMPTY_STATS: SiteSecurityStats = { adsBlocked: 0, trackersBlocked: 0, cookiesBlocked: 0, threatsDetected: 0, blockedList: [] };
+  const activeSecurityStats = siteStats[activeTab.url] || EMPTY_STATS;
 
   const togglePrivacySetting = (key: keyof PrivacySettings) => {
     setPrivacySettings(prev => ({ ...prev, [key]: !prev[key] }));
@@ -325,10 +314,6 @@ const App: React.FC = () => {
   const navigateTo = useCallback(async (url: string, addToHistory: boolean = true) => {
     setIsReaderMode(false);
     const title = url === 'nova://home' ? 'Nová karta' : url.replace('https://', '').replace('www.', '').split('/')[0];
-
-    if (!siteStats[url]) {
-      setSiteStats(prev => ({ ...prev, [url]: generateRandomStats(url) }));
-    }
 
     updateTab(activeTabId, { url, title, isLoading: true });
 
@@ -367,7 +352,7 @@ const App: React.FC = () => {
     }
 
     setTimeout(() => updateTab(activeTabId, { isLoading: false }), 800);
-  }, [activeTabId, historyIndex, updateTab, siteStats, generateRandomStats]);
+  }, [activeTabId, historyIndex, updateTab, siteStats]);
 
   const handleAISummarize = async () => {
     if (activeTab.url === 'nova://home') return;
