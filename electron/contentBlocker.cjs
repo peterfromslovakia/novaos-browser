@@ -18,6 +18,9 @@ let blocker = null;       // ElectronBlocker instance (null until loadBlocker re
 let _AdRequest = null;    // cached Request class from adblocker-electron
 let _novaSession = null;  // cached session reference for proxy changes
 
+// Track HTTP URLs we redirected to HTTPS so did-fail-load can offer HTTP fallback
+const httpsOnlyRedirected = new Set();
+
 function isTrustedSender(event) {
   return mainWindow && event.sender === mainWindow.webContents;
 }
@@ -173,11 +176,13 @@ async function setup(win) {
     (details, cb) => {
       const url = details.url;
 
-      // HTTPS-only: redirect http → https (skip localhost)
+      // HTTPS-only: redirect http → https (skip localhost).
+      // Record the original URL so did-fail-load can offer an HTTP fallback.
       if (settingsStore.get('httpsOnly') && url.startsWith('http://')) {
         try {
           const u = new URL(url);
           if (u.hostname !== 'localhost' && u.hostname !== '127.0.0.1' && !u.hostname.endsWith('.localhost')) {
+            httpsOnlyRedirected.add(url);
             return cb({ redirectURL: url.replace(/^http:/, 'https:') });
           }
         } catch {}
@@ -556,4 +561,12 @@ ipcMain.handle('privacy:updateFilters', async (event) => {
   }
 });
 
-module.exports = { setup, attachToView, getStats: () => ({ ...stats, enabled }) };
+// Called by main.cjs did-fail-load to check if a failed HTTPS URL was our redirect
+function wasHttpsOnlyRedirected(httpUrl) {
+  return httpsOnlyRedirected.has(httpUrl);
+}
+function clearHttpsOnlyRedirect(httpUrl) {
+  httpsOnlyRedirected.delete(httpUrl);
+}
+
+module.exports = { setup, attachToView, getStats: () => ({ ...stats, enabled }), wasHttpsOnlyRedirected, clearHttpsOnlyRedirect };
