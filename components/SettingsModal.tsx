@@ -397,7 +397,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
                 <section>
                   <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">História & Cookies</h4>
                   <div className="space-y-2">
-                    <Row label="Vymazať históriu pri zatvorení" sub="Históriu prehliadania, cookies a cache. Záložky, nastavenia a vault sa zachovajú.">
+                    <Row label="Vymazať históriu pri zatvorení" sub="Cookies, cache a história prehliadania. Záložky, nastavenia a vault zostanú. Pri neodpovedajúcom renderereri sa história nemusí vymazať (2 s timeout).">
                       <Toggle value={settings.clearHistoryOnExit as boolean} onChange={v => set('clearHistoryOnExit', v)} />
                     </Row>
                     <Row label="Správanie cookies">

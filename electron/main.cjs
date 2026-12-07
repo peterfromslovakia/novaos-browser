@@ -413,7 +413,11 @@ function createWindow() {
       const jsPromise = mainWindow.webContents.executeJavaScript(
         "localStorage.removeItem('nova_history_v1')"
       );
-      // 2-second safety timeout — if renderer is unresponsive we still close
+      // 2-second safety timeout — if the renderer is unresponsive (e.g. crashed),
+      // we still close the window. In that edge case nova_history_v1 is NOT cleared.
+      // This is a known limitation: reliable clearing requires moving history storage
+      // out of the renderer's localStorage (e.g. to a main-process file cleared by
+      // the before-quit handler). The SettingsModal sub-text documents this.
       await Promise.race([jsPromise, new Promise(r => setTimeout(r, 2000))]);
     } catch {}
     mainWindow.destroy(); // close without re-triggering 'close'
@@ -506,6 +510,11 @@ function createWindow() {
   //   clipboard-sanitized-write: permits controlled paste (site supplies text, never reads clipboard).
   const PERM_ALWAYS_ALLOW = new Set(['fullscreen', 'pointerLock', 'clipboard-sanitized-write']);
   // Session-scoped memory: `${origin}:${permission}` → true/false
+  // Both setPermissionRequestHandler and setDisplayMediaRequestHandler below close over
+  // this same Map (closures capture the binding, not a copy). Decisions written by one
+  // handler are immediately visible to the other. The Map is window-instance-scoped:
+  // if the window is closed and re-opened on macOS, remembered decisions are cleared —
+  // intentionally, as a privacy-positive behavior.
   const permissionDecisions = new Map();
 
   novaSession.setPermissionRequestHandler(async (webContents, permission, callback) => {
@@ -570,7 +579,10 @@ function createWindow() {
 
     if (setting === 'ask') {
       const remembered = permissionDecisions.get(memKey);
-      if (remembered === false) return callback({}); // remembered deny — no picker
+      if (remembered === false) return callback({}); // remembered deny — no picker, no dialog
+      // remembered === true: skip dialog entirely, go straight to OS picker below.
+      // The permission handler for display-capture never shows a dialog itself, so
+      // remembered=true means exactly one interaction total (the first-time dialog here).
 
       if (remembered !== true) {
         // Show dialog exactly once; concurrent requests are denied while dialog is open
