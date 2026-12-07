@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { ICONS } from '../constants';
+import { useT } from '../LanguageContext';
 
 export interface HistoryEntry {
   id: string;
@@ -19,6 +20,7 @@ interface HistoryModalProps {
 }
 
 const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, history, onNavigate, onClear, isDarkMode }) => {
+  const T = useT();
   const [search, setSearch] = useState('');
 
   const grouped = useMemo(() => {
@@ -32,8 +34,8 @@ const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, history, o
       const d = new Date(entry.visitedAt);
       const today = new Date();
       let label = '';
-      if (d.toDateString() === today.toDateString()) label = 'Dnes';
-      else if (d.toDateString() === new Date(today.getTime() - 86400000).toDateString()) label = 'Včera';
+      if (d.toDateString() === today.toDateString()) label = T.today;
+      else if (d.toDateString() === new Date(today.getTime() - 86400000).toDateString()) label = T.yesterday;
       else label = d.toLocaleDateString('sk-SK', { weekday: 'long', day: 'numeric', month: 'long' });
       groups[label] = groups[label] || [];
       groups[label].push(entry);
@@ -52,7 +54,7 @@ const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, history, o
         <div className="flex items-center justify-between p-6 border-b border-black/5 bg-white/10">
           <div className="flex items-center gap-3">
             <ICONS.Book />
-            <h2 className="text-xl font-bold">História</h2>
+            <h2 className="text-xl font-bold">{T.historyTitle}</h2>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -72,7 +74,7 @@ const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, history, o
             <input
               autoFocus
               type="text"
-              placeholder="Hľadaj v histórii..."
+              placeholder={T.searchHistory}
               className="flex-1 bg-transparent outline-none text-sm"
               value={search}
               onChange={e => setSearch(e.target.value)}
@@ -85,7 +87,7 @@ const HistoryModal: React.FC<HistoryModalProps> = ({ isOpen, onClose, history, o
           {Object.keys(grouped).length === 0 && (
             <div className="h-full flex flex-col items-center justify-center opacity-30 gap-4">
               <ICONS.Book />
-              <p className="font-bold uppercase tracking-widest text-xs">Žiadna história</p>
+              <p className="font-bold uppercase tracking-widest text-xs">{T.noHistory}</p>
             </div>
           )}
           {Object.entries(grouped).map(([date, entries]) => (

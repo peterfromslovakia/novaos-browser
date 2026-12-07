@@ -1,5 +1,7 @@
 
 import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { LanguageProvider } from './LanguageContext';
+import { getTranslations } from './i18n';
 import { Tab, BookmarkItem, Bookmark, BookmarkFolder, PrivacySettings, SiteSecurityStats } from './types';
 import { INITIAL_TABS, ICONS } from './constants';
 import AddressBar from './components/AddressBar';
@@ -72,6 +74,11 @@ const App: React.FC = () => {
     return localStorage.getItem('nova_theme') === 'dark';
   });
 
+  const [language, setLanguage] = useState<string>(() => {
+    return localStorage.getItem('nova_language') || 'sk';
+  });
+  const T = getTranslations(language);
+
   const [history, setHistory] = useState<Record<string, string[]>>({ 'default': ['nova://home'] });
   const [historyIndex, setHistoryIndex] = useState<Record<string, number>>({ 'default': 0 });
   
@@ -115,6 +122,7 @@ const App: React.FC = () => {
       if (s.darkMode !== undefined) setIsDarkMode(s.darkMode as boolean);
       if (s.showQuickLinks !== undefined) setShowQuickLinks(s.showQuickLinks as boolean);
       if (s.showWelcome !== undefined) setShowWelcome(s.showWelcome as boolean);
+      if (s.language) { setLanguage(s.language as string); localStorage.setItem('nova_language', s.language as string); }
     });
   }, []);
 
@@ -440,7 +448,8 @@ const App: React.FC = () => {
   }, [tabs.length, activeTabId, goHome]);
 
   return (
-    <div className={`h-screen w-screen flex flex-col p-2 sm:p-4 gap-2 overflow-hidden relative transition-all duration-700 
+    <LanguageProvider lang={language}>
+    <div className={`h-screen w-screen flex flex-col p-2 sm:p-4 gap-2 overflow-hidden relative transition-all duration-700
       ${isDarkMode ? 'bg-black text-white' : 'bg-[#f5f5f7] text-gray-900'}
       ${isFocusMode ? 'scale-[0.98] rounded-[3rem] shadow-[0_0_100px_rgba(0,0,0,0.5)]' : ''}`}>
       
@@ -452,6 +461,7 @@ const App: React.FC = () => {
           if (key === 'quickLinks') setQuickLinks(value as typeof quickLinks);
           if (key === 'homepage')   setHomepage(value as string);
           if (key === 'darkMode')   setIsDarkMode(value as boolean);
+          if (key === 'language')   { setLanguage(value as string); localStorage.setItem('nova_language', value as string); }
         }}
       />
       <VaultModal isOpen={isVaultOpen} onClose={() => setIsVaultOpen(false)} isDarkMode={isDarkMode} />
@@ -462,7 +472,7 @@ const App: React.FC = () => {
           <div className="flex items-start gap-3">
             <div className="w-9 h-9 rounded-full bg-blue-500/20 flex items-center justify-center text-lg flex-shrink-0">🔑</div>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-semibold text-white">Vyplniť heslo?</p>
+              <p className="text-sm font-semibold text-white">{T.fillPassword}</p>
               <p className="text-xs text-white/50 truncate">{autofillPrompt.domain}</p>
             </div>
             <button onClick={() => setAutofillPrompt(null)} className="text-white/30 hover:text-white text-xl leading-none">×</button>
@@ -490,7 +500,7 @@ const App: React.FC = () => {
             onClick={() => setAutofillPrompt(null)}
             className="mt-3 w-full py-2 text-sm text-white/50 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl transition-colors"
           >
-            Zrušiť
+            {T.cancel}
           </button>
         </div>
       )}
@@ -593,7 +603,7 @@ const App: React.FC = () => {
                       <div className="text-white scale-[1.5]"><ICONS.Home /></div>
                     </div>
                     <h1 className="text-5xl font-extrabold tracking-tight">NovaOS <span className="text-blue-600">Pro</span></h1>
-                    <p className="mt-4 font-semibold text-xl opacity-40">The Intelligence-First Browser</p>
+                    <p className="mt-4 font-semibold text-xl opacity-40">{T.tagline}</p>
                   </div>
                 )}
                 {showQuickLinks && (
@@ -614,7 +624,7 @@ const App: React.FC = () => {
                     className={`${isDarkMode ? 'dark-glass hover:bg-white/10' : 'glass hover:bg-white/60'} flex flex-col items-center gap-4 p-8 rounded-[2.5rem] transition-all border border-dashed border-white/20 shadow-lg opacity-40 hover:opacity-70`}
                   >
                     <div className="w-14 h-14 rounded-[1.25rem] flex items-center justify-center text-2xl">+</div>
-                    <span className="text-sm font-bold uppercase tracking-widest">Pridať</span>
+                    <span className="text-sm font-bold uppercase tracking-widest">{T.addQuickLink}</span>
                   </button>
                 </div>
                 )}
@@ -665,19 +675,19 @@ const App: React.FC = () => {
         <div className="flex items-center gap-5">
             <div className="flex items-center gap-1.5">
                 <div className="w-1.5 h-1.5 rounded-full bg-green-500"></div>
-                <span>Shields: Up</span>
+                <span>{T.shieldsUp}</span>
             </div>
             <div className="flex items-center gap-1.5">
                 <div className="w-1.5 h-1.5 rounded-full bg-gray-400"></div>
-                <span>Standard</span>
+                <span>{T.modeStandard}</span>
             </div>
             {(() => { const wcId = tabWcIds[activeTabId]; const n = wcId ? (tabBlockedStats[wcId]?.blocked ?? 0) : 0; return <span className={n > 0 ? 'text-green-500' : ''}>Blocked: {n}</span>; })()}
         </div>
         <span className="opacity-60">Created by Peter Obala · NovaOS Browser v1.0</span>
         <div className="flex gap-4 items-center">
-            <button onClick={() => setIsHistoryOpen(true)} className="hover:opacity-100 opacity-50 transition-opacity">História</button>
-            <button onClick={() => setIsCookiesOpen(true)} className="hover:opacity-100 opacity-50 transition-opacity">Cookies</button>
-            <button onClick={() => setIsDownloadsOpen(true)} className="hover:opacity-100 opacity-50 transition-opacity">Stiahnutia {downloads.filter(d => d.state === 'progressing').length > 0 ? `(${downloads.filter(d => d.state === 'progressing').length})` : ''}</button>
+            <button onClick={() => setIsHistoryOpen(true)} className="hover:opacity-100 opacity-50 transition-opacity">{T.history}</button>
+            <button onClick={() => setIsCookiesOpen(true)} className="hover:opacity-100 opacity-50 transition-opacity">{T.cookies}</button>
+            <button onClick={() => setIsDownloadsOpen(true)} className="hover:opacity-100 opacity-50 transition-opacity">{T.downloads}{downloads.filter(d => d.state === 'progressing').length > 0 ? ` (${downloads.filter(d => d.state === 'progressing').length})` : ''}</button>
         </div>
       </div>
 
@@ -706,6 +716,7 @@ const App: React.FC = () => {
         onClearCache={async () => { await (window as any).nova?.session?.clearCache(); }}
       />
     </div>
+    </LanguageProvider>
   );
 };
 

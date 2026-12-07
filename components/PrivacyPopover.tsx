@@ -2,6 +2,7 @@
 import React from 'react';
 import { ICONS } from '../constants';
 import { PrivacySettings, SiteSecurityStats } from '../types';
+import { useT } from '../LanguageContext';
 
 interface PrivacyPopoverProps {
   isOpen: boolean;
@@ -13,9 +14,10 @@ interface PrivacyPopoverProps {
   isDarkMode: boolean;
 }
 
-const PrivacyPopover: React.FC<PrivacyPopoverProps> = ({ 
-  isOpen, onClose, settings, stats, url, onToggleSetting, isDarkMode 
+const PrivacyPopover: React.FC<PrivacyPopoverProps> = ({
+  isOpen, onClose, settings, stats, url, onToggleSetting, isDarkMode
 }) => {
+  const T = useT();
   if (!isOpen) return null;
 
   const glassClass = isDarkMode ? 'dark-glass' : 'glass';
@@ -62,9 +64,9 @@ const PrivacyPopover: React.FC<PrivacyPopoverProps> = ({
 
         <div className="border-t border-black/5 pt-4 space-y-3">
             {[
-                { label: 'Blokovať reklamy', key: 'adBlockEnabled' as keyof PrivacySettings },
-                { label: 'Ochrana pred sledovaním', key: 'trackerBlockEnabled' as keyof PrivacySettings },
-                { label: 'Blokovať Cookies', key: 'cookieBlockEnabled' as keyof PrivacySettings },
+                { label: T.rowBlockAds, key: 'adBlockEnabled' as keyof PrivacySettings },
+                { label: T.rowBlockTrackers, key: 'trackerBlockEnabled' as keyof PrivacySettings },
+                { label: T.rowBlockCookies, key: 'cookieBlockEnabled' as keyof PrivacySettings },
             ].map((item) => (
                 <div key={item.key} className="flex items-center justify-between">
                     <span className="text-[10px] font-bold opacity-70">{item.label}</span>

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ICONS } from '../constants';
+import { useT } from '../LanguageContext';
 
 interface Cookie {
   name: string;
@@ -21,6 +22,7 @@ interface Props {
 }
 
 const CookiesModal: React.FC<Props> = ({ isOpen, onClose, currentUrl, isDarkMode, onClearAll, onClearCache }) => {
+  const T = useT();
   const [cookies, setCookies] = useState<Cookie[]>([]);
   const [loading, setLoading] = useState(false);
   const [cleared, setCleared] = useState(false);
@@ -71,7 +73,7 @@ const CookiesModal: React.FC<Props> = ({ isOpen, onClose, currentUrl, isDarkMode
               onClick={() => setTab(t)}
               className={`pb-2 px-3 text-sm font-semibold border-b-2 transition-all ${tab === t ? 'border-blue-500 text-blue-500' : 'border-transparent opacity-50'}`}
             >
-              {t === 'page' ? 'Táto stránka' : 'Všetky'}
+              {t === 'page' ? T.cookiesThisPage : T.cookiesAll}
             </button>
           ))}
         </div>

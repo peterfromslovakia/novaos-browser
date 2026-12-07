@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { ICONS } from '../constants';
 import PrivacyPopover from './PrivacyPopover';
 import { PrivacySettings, SiteSecurityStats } from '../types';
+import { useT } from '../LanguageContext';
 
 interface AddressBarProps {
   url: string;
@@ -69,6 +70,7 @@ const AddressBar: React.FC<AddressBarProps> = ({
   pageBlockedCount = 0,
   pageBlockedList = [],
 }) => {
+  const T = useT();
   const SEARCH_URLS: Record<string, string> = {
     google:     'https://www.google.com/search?q=',
     bing:       'https://www.bing.com/search?q=',
@@ -116,14 +118,14 @@ const AddressBar: React.FC<AddressBarProps> = ({
         <button onClick={onForward} disabled={!canGoForward} className="w-9 h-9 flex items-center justify-center hover:bg-black/5 rounded-full transition-colors opacity-70 hover:opacity-100 disabled:opacity-20" title="Dopredu">
           <ICONS.Forward />
         </button>
-        <button onClick={onHome} className={`w-9 h-9 flex items-center justify-center hover:bg-black/5 rounded-full transition-colors opacity-70 hover:opacity-100 ${url === 'nova://home' ? 'text-blue-600 opacity-100' : ''}`} title="Domov">
+        <button onClick={onHome} className={`w-9 h-9 flex items-center justify-center hover:bg-black/5 rounded-full transition-colors opacity-70 hover:opacity-100 ${url === 'nova://home' ? 'text-blue-600 opacity-100' : ''}`} title={T.home}>
           <ICONS.Home />
         </button>
         <button
           onClick={onReload}
           onContextMenu={(e) => { e.preventDefault(); onHardReload(); }}
           className="w-9 h-9 flex items-center justify-center hover:bg-black/5 rounded-full transition-colors opacity-70 hover:opacity-100"
-          title="Obnoviť (Cmd+R) · pravý klik = Hard reload (Cmd+Shift+R)"
+          title={T.reload}
         >
           <ICONS.Refresh />
         </button>
@@ -160,7 +162,7 @@ const AddressBar: React.FC<AddressBarProps> = ({
             onChange={(e) => setInputValue(e.target.value)}
             onFocus={() => setIsFocused(true)}
             onBlur={() => setIsFocused(false)}
-            placeholder="Hľadať alebo zadať URL"
+            placeholder={T.searchOrUrl}
             className={`bg-transparent border-none outline-none w-full text-sm font-semibold transition-colors 
               ${isDarkMode 
                 ? 'text-white placeholder-gray-400' 
@@ -172,7 +174,7 @@ const AddressBar: React.FC<AddressBarProps> = ({
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onAISummarize(); }}
                 className="p-1.5 text-indigo-500 hover:bg-indigo-100 rounded-lg transition-all"
-                title="AI Summarize"
+                title={T.aiSummarize}
               >
                 <ICONS.Book />
               </button>
@@ -182,7 +184,7 @@ const AddressBar: React.FC<AddressBarProps> = ({
                 type="button"
                 onClick={(e) => { e.stopPropagation(); onBookmarkToggle(); }}
                 className={`p-1.5 rounded-lg transition-all ${isBookmarked ? 'text-blue-600 bg-blue-50' : 'text-gray-400 hover:bg-black/5'}`}
-                title="Uložiť záložku"
+                title={T.bookmarkSave}
               >
                 <ICONS.Bookmark filled={isBookmarked} size={16} />
               </button>
@@ -217,7 +219,7 @@ const AddressBar: React.FC<AddressBarProps> = ({
         <button onClick={onThemeToggle} className="w-10 h-10 flex items-center justify-center hover:bg-black/5 rounded-full transition-colors opacity-70 hover:opacity-100" title="Prepnúť tému">
           {isDarkMode ? <ICONS.Sun /> : <ICONS.Moon />}
         </button>
-        <button onClick={onSettings} className="w-10 h-10 flex items-center justify-center hover:bg-black/5 rounded-full transition-colors opacity-70 hover:opacity-100" title="Nastavenia">
+        <button onClick={onSettings} className="w-10 h-10 flex items-center justify-center hover:bg-black/5 rounded-full transition-colors opacity-70 hover:opacity-100" title={T.settings}>
           <ICONS.Settings />
         </button>
       </div>

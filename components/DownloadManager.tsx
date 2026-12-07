@@ -1,5 +1,6 @@
 import React from 'react';
 import { ICONS } from '../constants';
+import { useT } from '../LanguageContext';
 
 export interface Download {
   id: string;
@@ -27,6 +28,7 @@ function formatBytes(b: number) {
 }
 
 const DownloadManager: React.FC<DownloadManagerProps> = ({ downloads, onClear, isDarkMode, isOpen, onClose }) => {
+  const T = useT();
   if (!isOpen) return null;
   const glass = isDarkMode ? 'dark-glass' : 'glass';
 
@@ -36,7 +38,7 @@ const DownloadManager: React.FC<DownloadManagerProps> = ({ downloads, onClear, i
         <div className="flex items-center justify-between p-6 border-b border-black/5 bg-white/10">
           <div className="flex items-center gap-3">
             <ICONS.Folder />
-            <h2 className="text-xl font-bold">Stiahnutia</h2>
+            <h2 className="text-xl font-bold">{T.downloadsTitle}</h2>
           </div>
           <div className="flex items-center gap-2">
             {downloads.length > 0 && (
@@ -70,7 +72,7 @@ const DownloadManager: React.FC<DownloadManagerProps> = ({ downloads, onClear, i
                     <div className="text-[10px] opacity-50 truncate">{dl.url}</div>
                   </div>
                   <span className={`text-[10px] font-black uppercase ${done ? 'text-green-500' : failed ? 'text-red-500' : 'text-blue-500'}`}>
-                    {done ? 'OK' : failed ? 'Chyba' : `${pct}%`}
+                    {done ? T.ok : failed ? T.error : `${pct}%`}
                   </span>
                 </div>
                 {!done && !failed && (
