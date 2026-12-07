@@ -59,9 +59,13 @@ let mainWindow = null;
 const views = new Map(); // tabId -> BrowserView
 let activeTabId = null;
 
-// Pending autofill confirmations: tabId → { domain, confirmedAt }
-// Stored server-side so React UI cannot inject a different domain
+// Pending autofill fill confirmations: tabId → { domain, confirmedAt, entryIds }
+// All values are authoritative (set by main process from vault, not from renderer)
 const pendingAutofillFills = new Map();
+
+// Pending save-prompt credentials: token → { domain, url, username, password, title, expiresAt }
+// Password is held in main process; React UI only receives the token
+const pendingSavePrompts = new Map();
 
 let _cachedUA = null;
 function getUserAgent() {
@@ -441,86 +445,115 @@ function createWindow() {
   // ── Autofill: BrowserView → main → React UI (secure relay) ──────────────────
   // autofill:request comes from BrowserView preload — validate origin strictly
   ipcMain.on('autofill:request', (event, { domain }) => {
-    // Must NOT be mainWindow
     if (event.sender === mainWindow?.webContents) return;
-    // Main frame only — reject sub-frame requests
     if (event.senderFrame && event.senderFrame !== event.senderFrame.top) return;
-    // Sender URL must be http/https
     const senderUrl = event.senderFrame?.url || '';
-    if (!senderUrl || !/^https?:/i.test(senderUrl)) return;
-    // Claimed domain must match sender hostname (no domain spoofing)
-    let senderDomain;
-    try { senderDomain = new URL(senderUrl).hostname.replace(/^www\./, ''); } catch { return; }
-    if (senderDomain !== domain && !senderDomain.endsWith('.' + domain)) return;
-    // Look up vault directly in main process (no IPC round-trip, no password exposed)
+    const senderDomain = hostnameOf(senderUrl);
+    if (!senderDomain) return;
+    try { const u = new URL(senderUrl); if (u.protocol !== 'http:' && u.protocol !== 'https:') return; } catch { return; }
+    // Exact hostname match only — no subdomain widening
+    if (typeof domain !== 'string' || senderDomain !== domain) return;
     if (!passwordManager.isUnlocked()) return;
-    const entries = passwordManager.getEntriesForDomain(domain);
+    const entries = passwordManager.getEntriesForDomain(domain); // [{id, username, domain}], no passwords
     if (!entries.length) return;
-    // Find tabId for this BrowserView so React UI can target the fill
     const tabId = [...views.entries()].find(([, v]) => v.webContents === event.sender)?.[0];
     if (!tabId) return;
-    // Record pending confirmation in main process (domain is authoritative here)
-    pendingAutofillFills.set(tabId, { domain, confirmedAt: Date.now() });
-    // Forward to React UI for user confirmation — no passwords sent
+    // Store authoritative context: entry IDs are from vault, not from renderer
+    pendingAutofillFills.set(tabId, {
+      domain,
+      confirmedAt: Date.now(),
+      entryIds: new Set(entries.map(e => e.id)),
+    });
     mainWindow?.webContents.send('vault:autofillAvailable', {
-      domain, tabId,
-      entries, // [{id, username, domain}] only — no passwords
-      singleMatch: entries.length === 1,
+      domain, tabId, entries, singleMatch: entries.length === 1,
     });
   });
 
-  // autofill:savePrompt — from BrowserView, validated similarly
-  // Password forwarded to React UI for explicit user confirmation (not auto-saved)
+  // autofill:savePrompt — from BrowserView; password stored in main process only
   ipcMain.on('autofill:savePrompt', (event, data) => {
     if (event.sender === mainWindow?.webContents) return;
     if (event.senderFrame && event.senderFrame !== event.senderFrame.top) return;
     const senderUrl = event.senderFrame?.url || '';
-    if (!senderUrl) return;
-    const senderHostname = hostnameOf(senderUrl);
-    if (!senderHostname) return;
-    // Scheme must be https (do not capture credentials over plain http)
+    const senderDomain = hostnameOf(senderUrl);
+    if (!senderDomain) return;
     try { if (new URL(senderUrl).protocol !== 'https:') return; } catch { return; }
-    // Sender domain must match claimed domain exactly
-    if (typeof data.domain !== 'string' || senderHostname !== data.domain) return;
-    // Sanitize and forward — React UI requires explicit "Uložiť" button click
+    if (typeof data.domain !== 'string' || senderDomain !== data.domain) return;
+    if (typeof data.password !== 'string' || !data.password) return;
+
+    const { randomUUID } = require('crypto');
+    const token = randomUUID();
+    pendingSavePrompts.set(token, {
+      domain:    data.domain,
+      url:       typeof data.url      === 'string' ? data.url.slice(0, 2000)      : '',
+      username:  typeof data.username === 'string' ? data.username.slice(0, 320)  : '',
+      password:  typeof data.password === 'string' ? data.password.slice(0, 1024) : '',
+      title:     typeof data.title    === 'string' ? data.title.slice(0, 200)     : '',
+      expiresAt: Date.now() + 120_000,
+    });
+    // React receives token + domain + username — NO password in IPC message
     mainWindow?.webContents.send('vault:savePrompt', {
-      domain: data.domain,
-      url:    typeof data.url === 'string'      ? data.url.slice(0, 2000)  : '',
+      token,
+      domain:   data.domain,
+      url:      typeof data.url      === 'string' ? data.url.slice(0, 2000)  : '',
       username: typeof data.username === 'string' ? data.username.slice(0, 320) : '',
-      password: typeof data.password === 'string' ? data.password.slice(0, 1024) : '',
-      title:  typeof data.title === 'string'    ? data.title.slice(0, 200) : '',
+      title:    typeof data.title    === 'string' ? data.title.slice(0, 200) : '',
     });
   });
 
-  // autofill:fill — from React UI (trusted) → verify pending context → fill BrowserView
-  ipcMain.handle('autofill:fill', (event, { tabId, username, password }) => {
+  // vault:confirmSavePrompt — React sends token after user clicks "Uložiť"
+  // Main retrieves stored password and saves directly — renderer never sees the password
+  ipcMain.handle('vault:confirmSavePrompt', (event, { token, username }) => {
+    if (!isTrustedSender(event)) return { ok: false };
+    const pending = pendingSavePrompts.get(token);
+    if (!pending) return { ok: false, error: 'Token neplatný alebo expiroval' };
+    if (Date.now() > pending.expiresAt) {
+      pendingSavePrompts.delete(token);
+      return { ok: false, error: 'Token vypršal' };
+    }
+    pendingSavePrompts.delete(token); // one-time use
+    const finalUsername = typeof username === 'string' && username.trim() ? username.trim() : pending.username;
+    return passwordManager.saveEntryDirect({
+      id:       require('crypto').randomUUID(),
+      domain:   pending.domain,
+      url:      pending.url,
+      username: finalUsername,
+      password: pending.password, // from main-process store only
+      notes:    '',
+    });
+  });
+
+  // autofill:fill — React sends {tabId, entryId}; main fetches credentials from vault
+  ipcMain.handle('autofill:fill', (event, { tabId, entryId }) => {
     if (!isTrustedSender(event)) return { ok: false };
 
     const pending = pendingAutofillFills.get(tabId);
     if (!pending) return { ok: false, error: 'Žiadne čakajúce potvrdenie autofill' };
-
-    // Confirmation expires after 90 seconds
     if (Date.now() - pending.confirmedAt > 90_000) {
       pendingAutofillFills.delete(tabId);
       return { ok: false, error: 'Potvrdenie autofill vypršalo' };
     }
 
+    // Verify entryId is one the vault returned — renderer cannot spoof a different entry
+    if (typeof entryId !== 'string' || !pending.entryIds.has(entryId)) {
+      pendingAutofillFills.delete(tabId);
+      return { ok: false, error: 'EntryId nezodpovedá potvrdenému výberu' };
+    }
+
     const view = views.get(tabId);
     if (!view) { pendingAutofillFills.delete(tabId); return { ok: false }; }
 
-    // Verify the BrowserView's current URL still matches the confirmed domain
-    const currentUrl = view.webContents.getURL();
-    const currentDomain = hostnameOf(currentUrl);
-    if (!currentDomain) { pendingAutofillFills.delete(tabId); return { ok: false }; }
-
-    // Exact match or subdomain of the confirmed domain
-    if (currentDomain !== pending.domain && !currentDomain.endsWith('.' + pending.domain)) {
+    // Exact hostname match — no subdomain drift
+    const currentDomain = hostnameOf(view.webContents.getURL());
+    if (!currentDomain || currentDomain !== pending.domain) {
       pendingAutofillFills.delete(tabId);
-      return { ok: false, error: 'Doména BrowserView nezodpovedá potvrdenej doméne' };
+      return { ok: false, error: 'Doména BrowserView sa zmenila' };
     }
 
+    const creds = passwordManager.getPasswordById(entryId); // retrieved from vault, not renderer
+    if (!creds) { pendingAutofillFills.delete(tabId); return { ok: false }; }
+
     pendingAutofillFills.delete(tabId); // one-time use
-    view.webContents.send('autofill:fill', { username, password });
+    view.webContents.send('autofill:fill', { username: creds.username, password: creds.password });
     return { ok: true };
   });
 }
@@ -777,7 +810,11 @@ ipcMain.handle("app:openExternal", async (event, url) => {
   return { ok: true };
 });
 
-ipcMain.handle("app:getVersion", async () => app.getVersion());
+// app:getVersion — guarded (BrowserViews have no legitimate need for the app version)
+ipcMain.handle("app:getVersion", async (event) => {
+  if (!isTrustedSender(event)) return '';
+  return app.getVersion();
+});
 
 ipcMain.handle("app:showSaveDialog", async (event, { filename }) => {
   if (!isTrustedSender(event)) return { canceled: true };

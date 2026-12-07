@@ -249,14 +249,14 @@ function setupIPC() {
   });
 
   // Get entries for domain (auto-fill) — trusted sender only
+  // Returns safe fields only — no passwords, no TOTP secrets
   ipcMain.handle('vault:getForDomain', (event, { domain }) => {
     if (!isTrustedSender(event)) return { ok: false, entries: [] };
-    if (!vaultKey) return { ok: false, entries: [] };
+    if (!vaultKey || !domain) return { ok: false, entries: [] };
     resetAutoLock();
-    const matches = (vaultData?.entries || []).filter(e =>
-      e.domain === domain || e.domain?.endsWith('.' + domain) || domain?.endsWith('.' + e.domain)
-    );
-    return { ok: true, entries: matches };
+    // Exact hostname match only (www already stripped by callers)
+    const matches = (vaultData?.entries || []).filter(e => e.domain === domain);
+    return { ok: true, entries: matches.map(e => ({ id: e.id, username: e.username, domain: e.domain })) };
   });
 
   // Get decrypted password for entry (for copy or fill) — trusted sender only
@@ -389,23 +389,41 @@ function setupIPC() {
     return { ok: true };
   });
 
-  // Forward autofill fill command from React UI → specific BrowserView
-  ipcMain.handle('autofill:fill', (event, { tabId, username, password }) => {
-    if (!isTrustedSender(event)) return { ok: false };
-    return { ok: true, dispatched: true }; // main.cjs handles the actual BrowserView send
-  });
-
   console.log('✅ NovaOS Password Manager: IPC handlers registered');
 }
+// Note: autofill:fill is handled exclusively in main.cjs (needs access to views Map)
 
-// ── Direct vault lookup for main process use (no IPC, vault must be unlocked) ─
+// ── Direct vault lookups for main process use (no IPC, vault must be unlocked) ─
+
+// Exact hostname match only — no subdomain widening
 function getEntriesForDomain(domain) {
   if (!vaultKey || !vaultData || !domain) return [];
-  return (vaultData.entries || []).filter(e =>
-    e.domain === domain ||
-    e.domain?.endsWith('.' + domain) ||
-    domain.endsWith('.' + (e.domain || ''))
-  ).map(e => ({ id: e.id, username: e.username, domain: e.domain }));
+  return (vaultData.entries || [])
+    .filter(e => e.domain === domain)
+    .map(e => ({ id: e.id, username: e.username, domain: e.domain }));
+}
+
+// Returns the password for a known entry — only called from main.cjs after user confirmation
+function getPasswordById(id) {
+  if (!vaultKey || !vaultData || !id) return null;
+  const entry = (vaultData.entries || []).find(e => e.id === id);
+  return entry ? { username: entry.username, password: entry.password } : null;
+}
+
+// Save an entry directly without going through IPC (called by confirmSavePrompt in main.cjs)
+function saveEntryDirect(entry) {
+  if (!vaultKey || !vaultData) return { ok: false, error: 'Vault uzamknutý' };
+  const entries = vaultData.entries;
+  const idx = entries.findIndex(e => e.id === entry.id);
+  const now = Date.now();
+  if (idx >= 0) {
+    entries[idx] = { ...entries[idx], ...entry, updatedAt: now };
+  } else {
+    entries.push({ ...entry, id: entry.id || crypto.randomUUID(), createdAt: now, updatedAt: now });
+  }
+  saveVaultToDisk();
+  resetAutoLock();
+  return { ok: true };
 }
 
 function isUnlocked() { return !!vaultKey; }
@@ -423,4 +441,4 @@ function setup(win) {
   console.log('✅ NovaOS Password Manager initialized');
 }
 
-module.exports = { setup, getEntriesForDomain, isUnlocked };
+module.exports = { setup, getEntriesForDomain, getPasswordById, saveEntryDirect, isUnlocked };

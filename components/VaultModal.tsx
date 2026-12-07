@@ -9,11 +9,12 @@ interface VaultModalProps {
 }
 
 interface SavePromptData {
+  token: string;    // main-process token; password held server-side
   domain: string;
   url: string;
   username: string;
-  password: string;
   title: string;
+  // Note: no password field — password is stored in main process under the token
 }
 
 export default function VaultModal({ isOpen, onClose, isDarkMode }: VaultModalProps) {
@@ -28,21 +29,14 @@ export default function VaultModal({ isOpen, onClose, isDarkMode }: VaultModalPr
     return () => nova.vault.offSavePrompt(cb);
   }, []);
 
-  async function handleSave(data: SavePromptData) {
+  async function handleSave(data: SavePromptData, editedUsername: string) {
     const status = await nova.vault.status();
     if (status.locked) {
-      // Open vault so user can unlock first, then save will retry
       setSavePrompt(null);
       return;
     }
-    await nova.vault.saveEntry({
-      id: crypto.randomUUID(),
-      domain: data.domain,
-      url: data.url,
-      username: data.username,
-      password: data.password,
-      notes: '',
-    });
+    // Send token + optionally edited username; main process retrieves password from its store
+    await nova.vault.confirmSavePrompt(data.token, editedUsername);
     setSavePrompt(null);
   }
 
@@ -52,7 +46,7 @@ export default function VaultModal({ isOpen, onClose, isDarkMode }: VaultModalPr
       {savePrompt && (
         <PasswordPrompt
           data={savePrompt}
-          onSave={handleSave}
+          onSave={(data, username) => handleSave(data, username)}
           onDismiss={() => setSavePrompt(null)}
         />
       )}

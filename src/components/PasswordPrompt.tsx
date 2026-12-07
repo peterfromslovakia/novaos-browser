@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 
 interface SavePromptData {
+  token: string;
   domain: string;
   url: string;
   username: string;
-  password: string;
   title: string;
+  // No password field — password is stored in main process under the token
 }
 
 export default function PasswordPrompt({
@@ -14,7 +15,7 @@ export default function PasswordPrompt({
   onDismiss,
 }: {
   data: SavePromptData;
-  onSave: (entry: SavePromptData) => void;
+  onSave: (entry: SavePromptData, username: string) => void;
   onDismiss: () => void;
 }) {
   const [editing, setEditing] = useState(false);
@@ -47,7 +48,8 @@ export default function PasswordPrompt({
             </button>
           </div>
         )}
-        <p className="text-xs text-white/40 font-mono">{'•'.repeat(Math.min(data.password.length, 12))}</p>
+        {/* Password is NOT shown or stored in renderer — held by main process */}
+        <p className="text-xs text-white/30 italic">Heslo je uložené bezpečne</p>
       </div>
 
       <div className="flex gap-2 mt-3">
@@ -55,7 +57,7 @@ export default function PasswordPrompt({
           className="flex-1 py-2 text-sm text-white/50 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl transition-colors">
           Nie
         </button>
-        <button onClick={() => onSave({ ...data, username })}
+        <button onClick={() => onSave(data, username)}
           className="flex-1 py-2 text-sm font-medium text-white bg-blue-500 hover:bg-blue-600 rounded-xl transition-colors">
           Uložiť
         </button>

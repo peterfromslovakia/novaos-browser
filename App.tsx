@@ -470,8 +470,8 @@ const App: React.FC = () => {
                 onClick={async () => {
                   const nova = (window as any).nova;
                   try {
-                    const { password } = await nova.vault.getPassword(e.id);
-                    if (password) await nova.autofill.fill(autofillPrompt.tabId, e.username, password);
+                    // Send only entryId — main process retrieves password from vault
+                    await nova.autofill.fill(autofillPrompt.tabId, e.id);
                   } catch {}
                   setAutofillPrompt(null);
                 }}
