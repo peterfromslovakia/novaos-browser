@@ -1,0 +1,31 @@
+node_modules/
+dist/
+build/
+release/
+
+# Electron user data (vault, settings, keys — never commit)
+*.enc
+*.enc.meta
+*.enc.meta.bak
+*.enc.bak
+nova-vault*
+nova-settings.json
+nova-api-key.enc
+
+# Secrets
+.env
+.env.local
+*.pem
+*.key
+
+# Vite temp
+.vite/
+.vite-temp/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
