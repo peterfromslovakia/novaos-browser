@@ -1,9 +1,17 @@
 import Anthropic from '@anthropic-ai/sdk';
 
-const client = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY || '',
-  dangerouslyAllowBrowser: true,
-});
+let _client: Anthropic | null = null;
+
+async function getClient(): Promise<Anthropic> {
+  if (_client) return _client;
+  const nova = (window as any).nova;
+  const key = (await nova?.settings?.getApiKey?.()) || process.env.ANTHROPIC_API_KEY || '';
+  _client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
+  return _client;
+}
+
+// Invalidate client when key changes so next call re-reads from safeStorage
+export function invalidateApiKey() { _client = null; }
 
 export interface ClaudeMessage {
   role: 'user' | 'assistant';
@@ -22,6 +30,7 @@ export async function askClaude(
   stream: StreamCallback
 ): Promise<void> {
   try {
+    const client = await getClient();
     const response = await client.messages.stream({
       model: 'claude-sonnet-5-5',
       max_tokens: 2048,
@@ -47,6 +56,7 @@ export async function askClaude(
 }
 
 export async function summarizePage(url: string, title: string): Promise<string> {
+  const client = await getClient();
   const response = await client.messages.create({
     model: 'claude-sonnet-5-5',
     max_tokens: 512,

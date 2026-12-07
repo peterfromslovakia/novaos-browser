@@ -1,5 +1,9 @@
-// NovaOS AutoFill Preload — detects login forms, fills credentials, prompts to save
-// Runs in every BrowserView page (isolated world), communicates via ipcRenderer
+// NovaOS AutoFill Preload — detects login forms, signals main process for fill
+// Security model:
+//   - This preload NEVER calls vault IPC directly
+//   - It only sends a narrow 'autofill:request' signal with the hostname
+//   - Main process validates origin, looks up vault, forwards to React UI
+//   - Credentials are only filled after explicit user confirmation in React UI
 
 const { ipcRenderer } = require('electron');
 
@@ -10,26 +14,22 @@ function getDomain() {
 // ── Auto-fill on page focus ───────────────────────────────────────────────────
 let filledThisPage = false;
 
-async function tryAutoFill() {
+function tryAutoFill() {
   if (filledThisPage) return;
   const passwordFields = document.querySelectorAll('input[type="password"]');
   if (!passwordFields.length) return;
 
   const domain = getDomain();
-  const result = await ipcRenderer.invoke('vault:getForDomain', { domain });
-  if (!result.ok || !result.entries.length) return;
+  if (!domain) return;
 
-  // Always route through React UI — never fetch password directly in page context
-  ipcRenderer.send('autofill:pickAccount', {
-    domain,
-    entries: result.entries.map(e => ({ id: e.id, username: e.username, domain: e.domain })),
-    singleMatch: result.entries.length === 1,
-  });
+  // Narrow signal only — no vault access from this context
+  ipcRenderer.send('autofill:request', { domain });
 }
 
 function fillForm(username, password) {
   const userField = document.querySelector(
-    'input[type="email"], input[type="text"][name*="user"], input[type="text"][name*="email"], input[type="text"][name*="login"], input[autocomplete="username"], input[autocomplete="email"]'
+    'input[type="email"], input[type="text"][name*="user"], input[type="text"][name*="email"], ' +
+    'input[type="text"][name*="login"], input[autocomplete="username"], input[autocomplete="email"]'
   );
   const passField = document.querySelector('input[type="password"]');
 
@@ -47,7 +47,7 @@ function fillForm(username, password) {
   }
 }
 
-// Listen for fill command from React UI (after user picks account)
+// Listen for fill command forwarded from main process (after user confirmation in React UI)
 ipcRenderer.on('autofill:fill', (_e, { username, password }) => {
   fillForm(username, password);
   filledThisPage = true;
@@ -63,14 +63,15 @@ function detectFormSubmit(form) {
     if (!passField?.value) return;
 
     const userField = form.querySelector(
-      'input[type="email"], input[type="text"][name*="user"], input[type="text"][name*="email"], input[type="text"][name*="login"], input[autocomplete="username"], input[autocomplete="email"]'
+      'input[type="email"], input[type="text"][name*="user"], input[type="text"][name*="email"], ' +
+      'input[type="text"][name*="login"], input[autocomplete="username"], input[autocomplete="email"]'
     );
 
     const domain = getDomain();
     const username = userField?.value || '';
     const password = passField.value;
 
-    if (username && password) {
+    if (domain && username && password) {
       savePromptSent = true;
       ipcRenderer.send('autofill:savePrompt', {
         domain,
@@ -83,7 +84,6 @@ function detectFormSubmit(form) {
   }, { once: false });
 }
 
-// Also detect button clicks that submit forms (SPA forms)
 function detectSubmitButton() {
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('button[type="submit"], input[type="submit"], [role="button"]');
@@ -94,6 +94,7 @@ function detectSubmitButton() {
       if (passField?.value && !savePromptSent) {
         const userField = form.querySelector('input[type="email"], input[type="text"]');
         const domain = getDomain();
+        if (!domain) return;
         savePromptSent = true;
         ipcRenderer.send('autofill:savePrompt', {
           domain, url: location.href,
@@ -108,23 +109,19 @@ function detectSubmitButton() {
 
 // ── Init ──────────────────────────────────────────────────────────────────────
 function init() {
-  // Try auto-fill when password field is focused
   document.addEventListener('focusin', (e) => {
     if (e.target.type === 'password') tryAutoFill();
   }, true);
 
-  // Attach submit listeners to existing forms
   document.querySelectorAll('form').forEach(detectFormSubmit);
   detectSubmitButton();
 
-  // Watch for dynamically added forms (SPA)
   new MutationObserver(muts => {
     for (const m of muts) {
       m.addedNodes.forEach(n => {
         if (n.nodeType !== 1) return;
         if (n.tagName === 'FORM') detectFormSubmit(n);
         n.querySelectorAll?.('form').forEach(detectFormSubmit);
-        // Reset savePromptSent on new page navigation in SPA
         if (n.tagName === 'BODY') { savePromptSent = false; filledThisPage = false; }
       });
     }

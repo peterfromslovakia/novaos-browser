@@ -116,11 +116,14 @@ contextBridge.exposeInMainWorld('nova', {
 
   // Settings Store
   settings: {
-    getAll:  ()              => ipcRenderer.invoke('settings:getAll'),
-    get:     (key)           => ipcRenderer.invoke('settings:get', key),
-    set:     (key, value)    => ipcRenderer.invoke('settings:set', key, value),
-    setMany: (updates)       => ipcRenderer.invoke('settings:setMany', updates),
-    reset:   ()              => ipcRenderer.invoke('settings:reset'),
+    getAll:    ()           => ipcRenderer.invoke('settings:getAll'),
+    get:       (key)        => ipcRenderer.invoke('settings:get', key),
+    set:       (key, value) => ipcRenderer.invoke('settings:set', key, value),
+    setMany:   (updates)    => ipcRenderer.invoke('settings:setMany', updates),
+    reset:     ()           => ipcRenderer.invoke('settings:reset'),
+    setApiKey: (key)        => ipcRenderer.invoke('settings:setApiKey', key),
+    hasApiKey: ()           => ipcRenderer.invoke('settings:hasApiKey'),
+    getApiKey: ()           => ipcRenderer.invoke('settings:getApiKey'),
   },
 
   // Password Vault
@@ -141,11 +144,19 @@ contextBridge.exposeInMainWorld('nova', {
     verifyTOTP:          (id, token)  => ipcRenderer.invoke('vault:verifyTOTP', { id, token }),
     changeMaster:        (cur, next)  => ipcRenderer.invoke('vault:changeMaster', { currentPassword: cur, newPassword: next }),
     // Events
-    onLocked:            (cb) => ipcRenderer.on('vault:locked', cb),
-    onSavePrompt:        (cb) => ipcRenderer.on('vault:savePrompt', (_e, d) => cb(d)),
-    onPickAccount:       (cb) => ipcRenderer.on('vault:pickAccount', (_e, d) => cb(d)),
-    offLocked:           (cb) => ipcRenderer.removeListener('vault:locked', cb),
-    offSavePrompt:       (cb) => ipcRenderer.removeListener('vault:savePrompt', cb),
+    onLocked:               (cb) => ipcRenderer.on('vault:locked', cb),
+    onSavePrompt:           (cb) => ipcRenderer.on('vault:savePrompt', (_e, d) => cb(d)),
+    onPickAccount:          (cb) => ipcRenderer.on('vault:pickAccount', (_e, d) => cb(d)),
+    onAutofillAvailable:    (cb) => ipcRenderer.on('vault:autofillAvailable', (_e, d) => cb(d)),
+    offLocked:              (cb) => ipcRenderer.removeListener('vault:locked', cb),
+    offSavePrompt:          (cb) => ipcRenderer.removeListener('vault:savePrompt', cb),
+    offPickAccount:         (cb) => ipcRenderer.removeListener('vault:pickAccount', cb),
+    offAutofillAvailable:   (cb) => ipcRenderer.removeListener('vault:autofillAvailable', cb),
+  },
+
+  // Autofill — React UI triggers fill after user confirms (trusted sender)
+  autofill: {
+    fill: (tabId, username, password) => ipcRenderer.invoke('autofill:fill', { tabId, username, password }),
   },
 });
 
