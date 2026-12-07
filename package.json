@@ -1,6 +1,8 @@
 {
   "name": "novaos-browser",
   "productName": "NovaOS Browser",
+  "description": "Privacy-first macOS browser — Electron, React, Liquid Glass UI, local password vault, Claude AI sidebar",
+  "author": "Peter Obala",
   "private": true,
   "version": "1.0.0",
   "type": "module",
