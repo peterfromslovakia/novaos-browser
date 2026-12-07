@@ -517,6 +517,44 @@ function createWindow() {
   // intentionally, as a privacy-positive behavior.
   const permissionDecisions = new Map();
 
+  // ── Permission check handler: synchronous pre-filter (runs BEFORE request handler) ─
+  // Docs: "Most web APIs do a permission check and then make a permission request if the
+  // check is denied." — so this is the first gate; the request handler (dialog) only fires
+  // when the check passes. webContents may be null (service workers, notifications check).
+  novaSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
+    // Always-block list: never pass check regardless of settings
+    if (PERM_ALWAYS_BLOCK.has(permission)) return false;
+    // Always-allow list: skip further logic
+    if (PERM_ALWAYS_ALLOW.has(permission)) return true;
+
+    // display-capture: enforce 'block' and remembered denials (gates getDisplayMedia AND
+    // getUserMedia/chromeMediaSource path — both use this permission type)
+    if (permission === 'display-capture') {
+      const capSetting = settingsStore.get('defaultScreenCapture') || 'block';
+      if (capSetting === 'block') return false;
+      if (capSetting === 'ask') {
+        const rem = permissionDecisions.get(`${requestingOrigin}:display-capture`);
+        if (rem === false) return false;
+      }
+      return true; // 'allow' or 'ask' first-time — request handler / display media handler takes over
+    }
+
+    const settingKey = PERM_SETTINGS[permission];
+    if (!settingKey) return false; // unknown permission — deny by default (safe reject)
+
+    const setting = settingsStore.get(settingKey) || 'ask';
+    if (setting === 'block') return false;
+    if (setting === 'allow') return true;
+
+    // 'ask': enforce remembered decisions so the request handler dialog is not shown again
+    const rem = permissionDecisions.get(`${requestingOrigin}:${permission}`);
+    if (rem === false) return false;
+    if (rem === true) return true;
+
+    // Not yet remembered → pass the check; request handler will show the dialog
+    return true;
+  });
+
   novaSession.setPermissionRequestHandler(async (webContents, permission, callback) => {
     if (PERM_ALWAYS_ALLOW.has(permission)) return callback(true);
     if (PERM_ALWAYS_BLOCK.has(permission)) return callback(false);

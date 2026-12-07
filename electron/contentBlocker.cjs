@@ -31,6 +31,23 @@ function getDomain(url) {
   try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
 }
 
+// Return the registrable domain (eTLD+1) for cross-origin cookie checks.
+// Handles common pseudo-TLDs (.co.uk, .com.au, .gov.uk) with a simple heuristic;
+// not a full public-suffix-list implementation, but correct for the vast majority of sites.
+function registrableDomain(hostname) {
+  if (!hostname) return '';
+  const parts = hostname.replace(/^www\./, '').split('.');
+  if (parts.length <= 2) return parts.join('.');
+  const sld = parts[parts.length - 2];
+  if (/^(co|com|org|net|gov|edu|ac|ne|or|gen)$/i.test(sld)) return parts.slice(-3).join('.');
+  return parts.slice(-2).join('.');
+}
+
+// wcId → registrable domain of the current top-level page.
+// Updated on did-navigate and did-finish-load in attachToView; used by cookie check in
+// onBeforeSendHeaders/onHeadersReceived to identify third-party requests.
+const wcPageDomain = new Map();
+
 function recordTabBlock(wcId, domain, type) {
   if (!wcId || !domain) return;
   if (!tabStats.has(wcId)) tabStats.set(wcId, { blocked: 0, byDomain: {} });
@@ -279,6 +296,18 @@ async function setup(win) {
         h['Sec-GPC'] = '1'; // Global Privacy Control (Firefox's approach)
       }
 
+      // Cookie behavior: 'strict' blocks third-party cookies by stripping Cookie headers
+      // from cross-origin requests. Cross-origin = request eTLD+1 ≠ current page eTLD+1.
+      // Electron 39 has no session-level cookie policy API; this is the supported approach.
+      // Note: does NOT purge cookies already set before switching to 'strict'.
+      if (settingsStore.get('cookieBehavior') === 'strict') {
+        const reqDomain = registrableDomain(getDomain(details.url));
+        const pageDomain = wcPageDomain.get(details.webContentsId) || '';
+        if (pageDomain && reqDomain && reqDomain !== pageDomain) {
+          delete h['Cookie'];
+        }
+      }
+
       cb({ requestHeaders: h });
     }
   );
@@ -292,6 +321,18 @@ async function setup(win) {
       if (!h['x-frame-options']) h['x-frame-options'] = ['SAMEORIGIN'];
       delete h['report-to'];
       delete h['nel'];
+
+      // Cookie behavior: 'strict' blocks third-party Set-Cookie by stripping the header
+      // from cross-origin responses, preventing sites from setting cookies via cross-origin
+      // subresources. Same cross-origin check as in onBeforeSendHeaders above.
+      if (settingsStore.get('cookieBehavior') === 'strict') {
+        const reqDomain = registrableDomain(getDomain(details.url));
+        const pageDomain = wcPageDomain.get(details.webContentsId) || '';
+        if (pageDomain && reqDomain && reqDomain !== pageDomain) {
+          delete h['set-cookie'];  // Electron normalises response headers to lowercase
+        }
+      }
+
       cb({ responseHeaders: h });
     }
   );
@@ -476,6 +517,14 @@ function attachToView(webContents, tabId) {
     } catch {}
   };
 
+  // Track current page domain for third-party cookie checks
+  const updatePageDomain = () => {
+    try { wcPageDomain.set(webContents.id, registrableDomain(new URL(webContents.getURL()).hostname)); }
+    catch {}
+  };
+  webContents.on('did-finish-load', updatePageDomain);
+  webContents.on('did-navigate', updatePageDomain);
+
   // Reset per-tab stats on new page navigation
   webContents.on('did-navigate', () => {
     tabStats.delete(webContents.id);
@@ -491,6 +540,13 @@ function attachToView(webContents, tabId) {
   // Ad-collapse runs always (independent of blocker being loaded) — hides empty placeholders
   webContents.on('did-finish-load', injectCollapse);
   webContents.on('did-navigate-in-page', injectCollapse);
+
+  // Clean up per-tab maps when the tab is destroyed
+  webContents.on('destroyed', () => {
+    tabStats.delete(webContents.id);
+    wcPageDomain.delete(webContents.id);
+    wcIdToTabId.delete(webContents.id);
+  });
 }
 
 // ── IPC handlers ────────────────────────────────────────────────────────────
