@@ -9,7 +9,7 @@ on:
 jobs:
   typecheck-and-build:
     name: TypeScript + Build
-    runs-on: macos-latest  # macOS runner — Electron native modules require matching platform
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout
@@ -20,9 +20,6 @@ jobs:
         with:
           node-version: '20'
           cache: 'npm'
-
-      - name: Fix Python distutils (Python 3.12+ removed it)
-        run: pip3 install setuptools || pip install setuptools || true
 
       - name: Install dependencies
         run: npm ci
