@@ -145,15 +145,43 @@ function isTrustedSender(event) {
   return mainWindow && event.sender === mainWindow.webContents;
 }
 
+// ── Startup recovery: complete interrupted master-password change ──────────────
+function recoverIfNeeded() {
+  const p  = vaultPath();
+  const mp = p + '.meta';
+  const pNew  = p + '.new';
+  const mpNew = mp + '.new';
+  // If BOTH .new files exist, the previous rename was interrupted — complete it
+  if (fs.existsSync(pNew) && fs.existsSync(mpNew)) {
+    try {
+      // Keep old files as .bak before overwriting
+      if (fs.existsSync(p))  fs.renameSync(p,  p  + '.bak');
+      if (fs.existsSync(mp)) fs.renameSync(mp, mp + '.bak');
+      fs.renameSync(pNew,  p);
+      fs.renameSync(mpNew, mp);
+      try { fs.chmodSync(p, 0o600); fs.chmodSync(mp, 0o600); } catch {}
+      // Remove backups only after both renames succeed
+      try { fs.unlinkSync(p  + '.bak'); } catch {}
+      try { fs.unlinkSync(mp + '.bak'); } catch {}
+      console.log('✅ NovaOS Vault: recovered interrupted master password change');
+    } catch (e) {
+      console.error('⚠️ NovaOS Vault: recovery failed:', e.message);
+    }
+  }
+}
+
 // ── IPC handlers ──────────────────────────────────────────────────────────────
 function setupIPC() {
-  // Status — public (safe, returns no secrets)
-  ipcMain.handle('vault:status', () => ({
-    exists: fs.existsSync(vaultPath()),
-    locked: !vaultKey,
-    touchIdAvailable: isTouchIDAvailable(),
-    touchIdKeyStored: fs.existsSync(keyPath()),
-  }));
+  // Status — requires trusted sender (reveals vault existence + TouchID state)
+  ipcMain.handle('vault:status', (event) => {
+    if (!isTrustedSender(event)) return { exists: false, locked: true, touchIdAvailable: false, touchIdKeyStored: false };
+    return {
+      exists: fs.existsSync(vaultPath()),
+      locked: !vaultKey,
+      touchIdAvailable: isTouchIDAvailable(),
+      touchIdKeyStored: fs.existsSync(keyPath()),
+    };
+  });
 
   // Create new vault
   ipcMain.handle('vault:create', async (event, { masterPassword }) => {
@@ -321,27 +349,42 @@ function setupIPC() {
 
     const newSalt   = crypto.randomBytes(32);
     const newKey    = await deriveKey(newPassword, newSalt);
-    // Write new vault + meta atomically via tmp→rename so a crash leaves old files intact
-    const p        = vaultPath();
-    const mp       = p + '.meta';
-    const tmpP     = p + '.tmp';
-    const tmpMp    = mp + '.tmp';
+    const p         = vaultPath();
+    const mp        = p + '.meta';
+    const pNew      = p + '.new';
+    const mpNew     = mp + '.new';
+    const pBak      = p + '.bak';
+    const mpBak     = mp + '.bak';
+
+    // Phase 1: write new content to .new files (crash here → old vault intact)
     try {
       const json = JSON.stringify({ ...vaultData, salt: newSalt.toString('base64') });
       const { iv, enc, tag } = aesEncrypt(newKey, json);
-      fs.writeFileSync(tmpP,  JSON.stringify({ v: 1, iv: iv.toString('base64'), enc: enc.toString('base64'), tag: tag.toString('base64') }), { mode: 0o600 });
-      fs.writeFileSync(tmpMp, JSON.stringify({ salt: newSalt.toString('base64'), v: 1 }), { mode: 0o600 });
-      fs.renameSync(tmpP,  p);
-      fs.renameSync(tmpMp, mp);
-      try { fs.chmodSync(p, 0o600); fs.chmodSync(mp, 0o600); } catch {}
+      fs.writeFileSync(pNew,  JSON.stringify({ v: 1, iv: iv.toString('base64'), enc: enc.toString('base64'), tag: tag.toString('base64') }), { mode: 0o600 });
+      fs.writeFileSync(mpNew, JSON.stringify({ salt: newSalt.toString('base64'), v: 1 }), { mode: 0o600 });
     } catch (e) {
-      // Clean up temp files on failure; old vault remains intact
-      try { fs.unlinkSync(tmpP);  } catch {}
-      try { fs.unlinkSync(tmpMp); } catch {}
-      return { ok: false, error: 'Zápis vaultu zlyhal: ' + e.message };
+      try { fs.unlinkSync(pNew);  } catch {}
+      try { fs.unlinkSync(mpNew); } catch {}
+      return { ok: false, error: 'Zápis nového vaultu zlyhal: ' + e.message };
     }
-    vaultKey       = newKey;
-    vaultData      = { ...vaultData, salt: newSalt.toString('base64') };
+
+    // Phase 2: backup originals, then swap .new → live (crash here → recoverIfNeeded() handles it on next start)
+    try {
+      if (fs.existsSync(p))  fs.copyFileSync(p,  pBak);
+      if (fs.existsSync(mp)) fs.copyFileSync(mp, mpBak);
+      fs.renameSync(pNew,  p);
+      fs.renameSync(mpNew, mp);
+      try { fs.chmodSync(p, 0o600); fs.chmodSync(mp, 0o600); } catch {}
+      // Both renames succeeded — remove backups
+      try { fs.unlinkSync(pBak);  } catch {}
+      try { fs.unlinkSync(mpBak); } catch {}
+    } catch (e) {
+      // Something failed mid-swap; .new files stay for recoverIfNeeded() on next start
+      return { ok: false, error: 'Atomický zápis zlyhal: ' + e.message };
+    }
+
+    vaultKey  = newKey;
+    vaultData = { ...vaultData, salt: newSalt.toString('base64') };
     storeKeySecurely(newKey);
     return { ok: true };
   });
@@ -370,6 +413,8 @@ function isUnlocked() { return !!vaultKey; }
 // ── Setup ─────────────────────────────────────────────────────────────────────
 function setup(win) {
   mainWindow = win;
+
+  recoverIfNeeded(); // complete interrupted master-password change, if any
 
   powerMonitor.on('suspend', lock);
   powerMonitor.on('lock-screen', lock);

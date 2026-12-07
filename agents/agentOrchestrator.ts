@@ -8,6 +8,10 @@ async function getClient(): Promise<Anthropic> {
   _client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true });
   return _client;
 }
+async function getModel(): Promise<string> {
+  const nova = (window as any).nova;
+  return (await nova?.settings?.get?.('aiModel')) || 'claude-sonnet-4-5';
+}
 
 export type AgentRole = 'page-analyst' | 'research' | 'privacy' | 'autocomplete';
 
@@ -52,9 +56,9 @@ export async function runAgent(task: AgentTask): Promise<AgentResult> {
     userPrompt = `Kontext:\n${contextStr}\n\nÚloha: ${task.prompt}`;
   }
 
-  const client = await getClient();
+  const [client, model] = await Promise.all([getClient(), getModel()]);
   const response = await client.messages.create({
-    model: 'claude-sonnet-5-5',
+    model,
     max_tokens: 1024,
     system: systemPrompt,
     messages: [{ role: 'user', content: userPrompt }],
