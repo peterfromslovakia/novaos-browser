@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { ICONS } from '../constants';
 import { askClaude, ClaudeMessage } from '../services/claudeService';
 import { runAgent } from '../agents/agentOrchestrator';
+import { useT } from '../LanguageContext';
 
 interface AIChatMessage {
   role: 'user' | 'assistant';
@@ -15,8 +16,9 @@ Pomáhaš používateľom pri prehliadaní internetu: sumarizuješ stránky, odp
 pomáhaš s výskumom, vysvetľuješ privacy riziká. Odpovedaj po slovensky, buď stručný a konkrétny.`;
 
 const AIAssistant: React.FC = () => {
-  const [messages, setMessages] = useState<AIChatMessage[]>([
-    { role: 'assistant', content: 'Ahoj! Som NovaOS AI Assistant poháňaný Claude. Ako ti môžem pomôcť?', timestamp: Date.now() }
+  const T = useT();
+  const [messages, setMessages] = useState<AIChatMessage[]>(() => [
+    { role: 'assistant', content: T.aiGreeting, timestamp: Date.now() }
   ]);
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
@@ -187,7 +189,7 @@ const AIAssistant: React.FC = () => {
             value={input}
             onChange={handleTextareaChange}
             onKeyDown={handleKeyDown}
-            placeholder="Spýtaj sa čokoľvek..."
+            placeholder={T.aiPlaceholder}
             className="flex-1 bg-white/80 border border-black/10 rounded-2xl px-4 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40 resize-none min-h-[40px] max-h-[120px] leading-relaxed"
             rows={1}
             disabled={isTyping}

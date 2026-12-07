@@ -2,6 +2,7 @@
 import React, { useState, useMemo } from 'react';
 import { ICONS } from '../constants';
 import { BookmarkItem, Bookmark, BookmarkFolder } from '../types';
+import { useT } from '../LanguageContext';
 
 interface BookmarksModalProps {
   isOpen: boolean;
@@ -20,6 +21,7 @@ const BookmarksModal: React.FC<BookmarksModalProps> = ({
   onUpdateBookmarks,
   isDarkMode 
 }) => {
+  const T = useT();
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [isCreatingFolder, setIsCreatingFolder] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
@@ -43,7 +45,7 @@ const BookmarksModal: React.FC<BookmarksModalProps> = ({
 
   const breadcrumbs = useMemo(() => {
     if (!currentFolderId) return [];
-    const path: { id: string | null; title: string }[] = [{ id: null, title: 'Záložky' }];
+    const path: { id: string | null; title: string }[] = [{ id: null, title: T.bookmarks }];
     
     const findPath = (items: BookmarkItem[], targetId: string): boolean => {
       for (const item of items) {
@@ -115,13 +117,13 @@ const BookmarksModal: React.FC<BookmarksModalProps> = ({
         <div className="flex items-center justify-between p-6 border-b border-black/5 bg-white/10">
           <div className="flex items-center gap-3">
             <ICONS.Bookmark filled={true} className="text-blue-600" />
-            <h2 className="text-xl font-bold">Záložky</h2>
+            <h2 className="text-xl font-bold">{T.bookmarks}</h2>
           </div>
           <div className="flex items-center gap-2">
             <button 
               onClick={() => setIsCreatingFolder(true)}
               className="p-2 hover:bg-blue-600 hover:text-white rounded-xl transition-all"
-              title="Nový priečinok"
+              title={T.newFolder}
             >
               <ICONS.Add />
             </button>
@@ -145,7 +147,7 @@ const BookmarksModal: React.FC<BookmarksModalProps> = ({
             </React.Fragment>
           ))}
           {breadcrumbs.length === 0 && (
-            <span className="text-[10px] font-black uppercase tracking-widest text-blue-600">Záložky</span>
+            <span className="text-[10px] font-black uppercase tracking-widest text-blue-600">{T.bookmarks}</span>
           )}
         </div>
 
@@ -156,7 +158,7 @@ const BookmarksModal: React.FC<BookmarksModalProps> = ({
                 <ICONS.Folder />
                 <input 
                   autoFocus
-                  placeholder="Názov priečinka"
+                  placeholder={T.folderName}
                   className={`flex-1 bg-transparent border-b border-blue-500/30 outline-none text-sm font-bold p-1`}
                   value={newFolderName}
                   onChange={(e) => setNewFolderName(e.target.value)}
@@ -164,7 +166,7 @@ const BookmarksModal: React.FC<BookmarksModalProps> = ({
                 />
               </div>
               <div className="flex justify-end gap-2 mt-3">
-                <button onClick={() => setIsCreatingFolder(false)} className="text-[10px] font-black uppercase tracking-widest px-3 py-1">Zrušiť</button>
+                <button onClick={() => setIsCreatingFolder(false)} className="text-[10px] font-black uppercase tracking-widest px-3 py-1">{T.cancel}</button>
                 <button onClick={handleCreateFolder} className="text-[10px] font-black uppercase tracking-widest px-3 py-1 bg-blue-600 text-white rounded-lg">Vytvoriť</button>
               </div>
             </div>

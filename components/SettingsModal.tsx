@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { ICONS } from '../constants';
 import { invalidateApiKey } from '../services/claudeService';
+import { useT } from '../LanguageContext';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -56,6 +57,7 @@ const ACCENT_COLORS = [
 interface FilterList { id: string; name: string; url: string; enabled: boolean; builtin?: boolean; }
 
 const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMode, onSettingsChange }) => {
+  const T = useT();
   const [activeTab, setActiveTab]   = useState<SettingsTab>('general');
   const [settings, setSettings]     = useState<Settings>({});
   const [loaded, setLoaded]         = useState(false);
@@ -153,15 +155,15 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
   if (!isOpen) return null;
 
   const menuItems: { id: SettingsTab; label: string; icon: React.ReactNode }[] = [
-    { id: 'general',     label: 'Všeobecné',   icon: <ICONS.Home /> },
-    { id: 'homepage',    label: 'Domovská str.', icon: <ICONS.Sun /> },
-    { id: 'search',      label: 'Vyhľadávanie', icon: <ICONS.Sparkles /> },
-    { id: 'privacy',     label: 'Súkromie',     icon: <ICONS.Shield /> },
-    { id: 'appearance',  label: 'Vzhľad',       icon: <ICONS.Sun /> },
-    { id: 'permissions', label: 'Povolenia',    icon: <ICONS.Shield /> },
-    { id: 'ai',          label: 'Nova AI',      icon: <ICONS.Sparkles /> },
-    { id: 'network',     label: 'Sieť',         icon: <ICONS.Wifi /> },
-    { id: 'shortcuts',   label: 'Skratky',      icon: <ICONS.Settings /> },
+    { id: 'general',     label: T.navGeneral,     icon: <ICONS.Home /> },
+    { id: 'homepage',    label: T.navHomepage,    icon: <ICONS.Sun /> },
+    { id: 'search',      label: T.navSearch,      icon: <ICONS.Sparkles /> },
+    { id: 'privacy',     label: T.navPrivacy,     icon: <ICONS.Shield /> },
+    { id: 'appearance',  label: T.navAppearance,  icon: <ICONS.Sun /> },
+    { id: 'permissions', label: T.navPermissions, icon: <ICONS.Shield /> },
+    { id: 'ai',          label: T.navAI,          icon: <ICONS.Sparkles /> },
+    { id: 'network',     label: T.navNetwork,     icon: <ICONS.Wifi /> },
+    { id: 'shortcuts',   label: T.navShortcuts,   icon: <ICONS.Settings /> },
   ];
 
   const g = isDarkMode ? 'dark-glass' : 'glass';
@@ -176,7 +178,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
             <div className="w-9 h-9 bg-blue-600 rounded-xl flex items-center justify-center text-white shadow-lg">
               <ICONS.Settings />
             </div>
-            <h2 className="text-base font-black uppercase tracking-widest">Nastavenia</h2>
+            <h2 className="text-base font-black uppercase tracking-widest">{T.settingsTitle}</h2>
           </div>
           {menuItems.map(item => (
             <button key={item.id} onClick={() => setActiveTab(item.id)}
@@ -216,12 +218,12 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
             {activeTab === 'general' && (
               <div className="space-y-6 animate-in slide-in-from-right-4 duration-300">
                 <section>
-                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">Spustenie</h4>
+                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">{T.secStartup}</h4>
                   <div className="space-y-2">
                     {[
-                      { id: 'newTab',      label: 'Otvoriť novú kartu' },
-                      { id: 'homepage',    label: 'Otvoriť domovskú stránku' },
-                      { id: 'lastSession', label: 'Pokračovať kde som skončil' },
+                      { id: 'newTab',      label: T.startNewTab },
+                      { id: 'homepage',    label: T.startHomepage },
+                      { id: 'lastSession', label: T.startLastSession },
                     ].map(opt => (
                       <button key={opt.id} onClick={() => set('startupBehavior', opt.id)}
                         className={`w-full flex items-center gap-3 px-5 py-3.5 rounded-2xl border transition-all text-xs font-bold text-left
@@ -234,7 +236,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
                 </section>
 
                 <section>
-                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">Domovská stránka URL</h4>
+                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">{T.secHomepageUrl}</h4>
                   <div className="flex gap-2">
                     <input
                       value={(settings.homepage as string) || ''}
@@ -248,17 +250,17 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
                 </section>
 
                 <section>
-                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">Stiahnutia</h4>
+                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">{T.secDownloads}</h4>
                   <div className="space-y-2">
-                    <Row label="Spýtať sa kde uložiť každý súbor">
+                    <Row label={T.rowAskDownload}>
                       <Toggle value={settings.askDownloadPath as boolean} onChange={v => set('askDownloadPath', v)} />
                     </Row>
                     <div className="bg-white/5 rounded-2xl border border-white/10 p-5">
-                      <p className="text-xs font-bold mb-2">Priečinok pre stiahnutia</p>
+                      <p className="text-xs font-bold mb-2">{T.downloadFolder}</p>
                       <input
                         value={(settings.downloadPath as string) || ''}
                         onChange={e => set('downloadPath', e.target.value)}
-                        placeholder="Predvolené: ~/Downloads"
+                        placeholder={T.downloadFolderPlaceholder}
                         className={`w-full border rounded-xl px-4 py-2.5 text-sm outline-none ${inp}`}
                       />
                     </div>
@@ -266,8 +268,8 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
                 </section>
 
                 <section>
-                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">Jazyk</h4>
-                  <Row label="Jazyk prehliadača">
+                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">{T.secLanguage}</h4>
+                  <Row label={T.rowLanguage}>
                     <select value={(settings.language as string) || 'sk'}
                       onChange={e => set('language', e.target.value)}
                       className={`border rounded-xl px-3 py-2 text-sm outline-none ${sel}`}>
@@ -286,23 +288,23 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
               <div className="space-y-6 animate-in slide-in-from-right-4 duration-300">
                 <section>
                   <div className="flex items-center justify-between mb-3">
-                    <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Rýchle prepojenia</h4>
+                    <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest">{T.secQuickLinks}</h4>
                     <button onClick={() => setAddingLink(true)}
-                      className="text-xs text-blue-400 hover:text-blue-300 font-bold">+ Pridať</button>
+                      className="text-xs text-blue-400 hover:text-blue-300 font-bold">{T.addLink}</button>
                   </div>
 
                   {addingLink && (
                     <div className="bg-blue-500/10 border border-blue-500/30 rounded-2xl p-4 mb-3 space-y-2">
                       <input value={newLink.name} onChange={e => setNewLink(p => ({ ...p, name: e.target.value }))}
-                        placeholder="Názov (napr. Reddit)"
+                        placeholder={T.linkNamePlaceholder}
                         className={`w-full border rounded-xl px-3 py-2 text-sm outline-none ${inp}`} />
                       <input value={newLink.url} onChange={e => setNewLink(p => ({ ...p, url: e.target.value }))}
                         placeholder="URL (napr. reddit.com)"
                         onKeyDown={e => e.key === 'Enter' && addQuickLink()}
                         className={`w-full border rounded-xl px-3 py-2 text-sm outline-none ${inp}`} />
                       <div className="flex gap-2">
-                        <button onClick={() => setAddingLink(false)} className="flex-1 py-2 bg-white/10 rounded-xl text-xs text-white/60">Zrušiť</button>
-                        <button onClick={addQuickLink} className="flex-1 py-2 bg-blue-500 hover:bg-blue-600 rounded-xl text-xs font-bold text-white">Pridať</button>
+                        <button onClick={() => setAddingLink(false)} className="flex-1 py-2 bg-white/10 rounded-xl text-xs text-white/60">{T.linkCancel}</button>
+                        <button onClick={addQuickLink} className="flex-1 py-2 bg-blue-500 hover:bg-blue-600 rounded-xl text-xs font-bold text-white">{T.linkAdd}</button>
                       </div>
                     </div>
                   )}
@@ -322,18 +324,18 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
                       </div>
                     ))}
                     {quickLinks.length === 0 && (
-                      <p className="text-center text-white/30 text-sm py-6">Žiadne rýchle prepojenia</p>
+                      <p className="text-center text-white/30 text-sm py-6">{T.noQuickLinks}</p>
                     )}
                   </div>
                 </section>
 
                 <section>
-                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">Obsah domovskej stránky</h4>
+                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">{T.secHomeContent}</h4>
                   <div className="space-y-2">
-                    <Row label="Zobraziť rýchle prepojenia">
+                    <Row label={T.rowShowQuickLinks}>
                       <Toggle value={settings.showQuickLinks !== false} onChange={v => set('showQuickLinks', v)} />
                     </Row>
-                    <Row label="Zobraziť uvítaciu obrazovku" sub="Logo a nadpis NovaOS">
+                    <Row label={T.rowShowWelcome} sub={T.rowShowWelcomeSub}>
                       <Toggle value={settings.showWelcome !== false} onChange={v => set('showWelcome', v)} />
                     </Row>
                   </div>
@@ -345,7 +347,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
             {activeTab === 'search' && (
               <div className="space-y-6 animate-in slide-in-from-right-4 duration-300">
                 <section>
-                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">Predvolený vyhľadávač</h4>
+                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">{T.secSearchEngine}</h4>
                   <div className="grid grid-cols-2 gap-2">
                     {SEARCH_ENGINES.map(e => (
                       <button key={e.id} onClick={() => set('searchEngine', e.id)}
@@ -358,12 +360,12 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
                   </div>
                 </section>
                 <section>
-                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">Návrhy</h4>
+                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">{T.secSuggestions}</h4>
                   <div className="space-y-2">
-                    <Row label="Návrhy vyhľadávania" sub="Zobraziť návrhy od vyhľadávača">
+                    <Row label={T.rowSearchSuggestions} sub={T.rowSearchSuggestionsSub}>
                       <Toggle value={settings.searchSuggestions as boolean} onChange={v => set('searchSuggestions', v)} />
                     </Row>
-                    <Row label="Návrhy v adresnom riadku" sub="História, záložky, rýchle prepojenia">
+                    <Row label={T.rowAddressBarSuggestions} sub={T.rowAddressBarSuggestionsSub}>
                       <Toggle value={settings.addressBarSuggestions as boolean} onChange={v => set('addressBarSuggestions', v)} />
                     </Row>
                   </div>
@@ -375,38 +377,38 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
             {activeTab === 'privacy' && (
               <div className="space-y-6 animate-in slide-in-from-right-4 duration-300">
                 <section>
-                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">Blokovanie</h4>
+                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">{T.secBlocking}</h4>
                   <div className="space-y-2">
-                    <Row label="Blokovanie reklám" sub="EasyList + uBlock filter lists">
+                    <Row label={T.rowAdBlock} sub={T.rowAdBlockSub}>
                       <Toggle value={settings.blockAds as boolean} onChange={v => set('blockAds', v)} />
                     </Row>
-                    <Row label="Blokovanie sledovačov" sub="EasyPrivacy + uBlock Privacy">
+                    <Row label={T.rowTrackerBlock} sub={T.rowTrackerBlockSub}>
                       <Toggle value={settings.blockTrackers as boolean} onChange={v => set('blockTrackers', v)} />
                     </Row>
-                    <Row label="Ochrana pred odtlačkom" sub="Skrýva UA Client Hints (Sec-CH-UA). Canvas/WebGL nie je zatiaľ blokované.">
+                    <Row label={T.rowFingerprintBlock} sub={T.rowFingerprintBlockSub}>
                       <Toggle value={settings.blockFingerprint as boolean} onChange={v => set('blockFingerprint', v)} />
                     </Row>
-                    <Row label="Povinné HTTPS" sub="Presmeruje HTTP → HTTPS. Pri nedostupnom HTTPS sa zobrazí varovanie a možnosť pokračovať.">
+                    <Row label={T.rowHttpsOnly} sub={T.rowHttpsOnlySub}>
                       <Toggle value={settings.httpsOnly as boolean} onChange={v => set('httpsOnly', v)} />
                     </Row>
-                    <Row label="Hlavička Do Not Track">
+                    <Row label={T.rowDoNotTrack}>
                       <Toggle value={settings.doNotTrack as boolean} onChange={v => set('doNotTrack', v)} />
                     </Row>
                   </div>
                 </section>
                 <section>
-                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">História & Cookies</h4>
+                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">{T.secHistoryCookies}</h4>
                   <div className="space-y-2">
-                    <Row label="Vymazať históriu pri zatvorení" sub="Cookies, cache a história prehliadania. Záložky, nastavenia a vault zostanú. Pri neodpovedajúcom renderereri sa história nemusí vymazať (2 s timeout).">
+                    <Row label={T.rowClearHistory} sub={T.rowClearHistorySub}>
                       <Toggle value={settings.clearHistoryOnExit as boolean} onChange={v => set('clearHistoryOnExit', v)} />
                     </Row>
-                    <Row label="Správanie cookies">
+                    <Row label={T.rowCookieBehavior}>
                       <select value={(settings.cookieBehavior as string) || 'standard'}
                         onChange={e => set('cookieBehavior', e.target.value)}
                         className={`border rounded-xl px-3 py-2 text-xs outline-none ${sel}`}>
-                        <option value="standard">Štandardné</option>
-                        <option value="strict">Prísne (blokovať 3rd party)</option>
-                        <option value="custom">Vlastné</option>
+                        <option value="standard">{T.cookieStandard}</option>
+                        <option value="strict">{T.cookieStrict}</option>
+                        <option value="custom">{T.cookieCustom}</option>
                       </select>
                     </Row>
                   </div>
@@ -415,7 +417,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
                 {/* ── Filter Lists ── */}
                 <section>
                   <div className="flex items-center justify-between mb-3">
-                    <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Zoznamy filtrov</h4>
+                    <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest">{T.secFilterLists}</h4>
                     <button
                       onClick={updateFilters}
                       disabled={!!updateProgress && updateProgress.status !== 'done' && updateProgress.status !== 'error'}
@@ -468,7 +470,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
 
                   {/* Add custom list */}
                   <div className={`mt-3 p-4 rounded-2xl border ${isDarkMode ? 'border-white/10 bg-white/3' : 'border-black/8 bg-black/2'}`}>
-                    <div className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">+ Pridať vlastný zoznam</div>
+                    <div className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">{T.addCustomList}</div>
                     <div className="space-y-2">
                       <input value={newListName} onChange={e => setNewListName(e.target.value)}
                         placeholder="Názov (voliteľné)"
@@ -479,7 +481,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
                           className={`flex-1 border rounded-xl px-3 py-2 text-xs outline-none ${inp}`} />
                         <button onClick={addFilterList} disabled={!newListUrl}
                           className="px-4 py-2 bg-blue-500 hover:bg-blue-600 disabled:opacity-40 text-white text-xs font-bold rounded-xl transition-all">
-                          Pridať
+                          {T.linkAdd}
                         </button>
                       </div>
                     </div>
@@ -492,23 +494,23 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
             {activeTab === 'appearance' && (
               <div className="space-y-6 animate-in slide-in-from-right-4 duration-300">
                 <section>
-                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">Farebná téma</h4>
+                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">{T.secTheme}</h4>
                   <div className="grid grid-cols-2 gap-3">
                     <button onClick={() => { set('darkMode', false); onSettingsChange?.('darkMode', false); }}
                       className={`p-5 bg-white rounded-2xl flex flex-col items-center gap-3 border-2 transition-all ${!settings.darkMode ? 'border-blue-500' : 'border-transparent'}`}>
                       <div className="w-10 h-10 bg-blue-500 rounded-full flex items-center justify-center text-white"><ICONS.Sun /></div>
-                      <span className="text-[10px] font-black uppercase text-gray-900">Light Mode</span>
+                      <span className="text-[10px] font-black uppercase text-gray-900">{T.themeLight}</span>
                     </button>
                     <button onClick={() => { set('darkMode', true); onSettingsChange?.('darkMode', true); }}
                       className={`p-5 bg-gray-900 rounded-2xl flex flex-col items-center gap-3 border-2 transition-all ${settings.darkMode ? 'border-blue-500' : 'border-transparent'}`}>
                       <div className="w-10 h-10 bg-indigo-600 rounded-full flex items-center justify-center text-white"><ICONS.Moon /></div>
-                      <span className="text-[10px] font-black uppercase text-white">Dark Mode</span>
+                      <span className="text-[10px] font-black uppercase text-white">{T.themeDark}</span>
                     </button>
                   </div>
                 </section>
 
                 <section>
-                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">Farba zvýraznenia</h4>
+                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">{T.secAccentColor}</h4>
                   <div className="flex gap-3">
                     {ACCENT_COLORS.map(c => (
                       <button key={c.id} onClick={() => set('accentColor', c.id)}
@@ -518,18 +520,18 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
                 </section>
 
                 <section>
-                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">Rozloženie</h4>
+                  <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3">{T.secLayout}</h4>
                   <div className="space-y-2">
-                    <Row label="Kompaktné karty" sub="Menšia výška záložiek">
+                    <Row label={T.rowCompactTabs} sub={T.rowCompactTabsSub}>
                       <Toggle value={settings.compactTabs as boolean} onChange={v => set('compactTabs', v)} />
                     </Row>
-                    <Row label="Veľkosť písma">
+                    <Row label={T.rowFontSize}>
                       <select value={(settings.fontSize as string) || 'medium'}
                         onChange={e => set('fontSize', e.target.value)}
                         className={`border rounded-xl px-3 py-2 text-xs outline-none ${sel}`}>
-                        <option value="small">Malé</option>
-                        <option value="medium">Stredné</option>
-                        <option value="large">Veľké</option>
+                        <option value="small">{T.fontSmall}</option>
+                        <option value="medium">{T.fontMedium}</option>
+                        <option value="large">{T.fontLarge}</option>
                       </select>
                     </Row>
                   </div>
@@ -540,7 +542,7 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
             {/* ── POVOLENIA ── */}
             {activeTab === 'permissions' && (
               <div className="space-y-6 animate-in slide-in-from-right-4 duration-300">
-                <p className="text-xs text-white/40">Predvolené povolenia pre všetky webové stránky. Pri "Opýtať sa" si môžeš zapamätať rozhodnutie pre konkrétnu stránku. MIDI, schránka (čítanie) a platby sú vždy zablokované.</p>
+                <p className="text-xs text-white/40">{T.permissionsNote}</p>
                 {[
                   { key: 'defaultNotifications',  label: 'Oznámenia',           icon: '🔔' },
                   { key: 'defaultLocation',        label: 'Poloha',              icon: '📍' },
@@ -553,9 +555,9 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
                     <select value={(settings[p.key] as string) || (p.key === 'defaultScreenCapture' ? 'block' : 'ask')}
                       onChange={e => set(p.key, e.target.value)}
                       className={`border rounded-xl px-3 py-2 text-xs outline-none ${sel}`}>
-                      <option value="allow">Vždy povoliť</option>
-                      <option value="ask">Opýtať sa</option>
-                      <option value="block">Vždy blokovať</option>
+                      <option value="allow">{T.permAllow}</option>
+                      <option value="ask">{T.permAsk}</option>
+                      <option value="block">{T.permBlock}</option>
                     </select>
                   </Row>
                 ))}
@@ -675,18 +677,18 @@ const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose, isDarkMo
             {activeTab === 'shortcuts' && (
               <div className="space-y-3 animate-in slide-in-from-right-4 duration-300">
                 {[
-                  { key: '⌘T',        desc: 'Nová karta' },
-                  { key: '⌘W',        desc: 'Zatvoriť kartu' },
-                  { key: '⌘L',        desc: 'Zameranie na adresný riadok' },
-                  { key: '⌘R',        desc: 'Obnoviť stránku' },
-                  { key: '⌘⇧R',      desc: 'Tvrdé obnovenie (bez cache)' },
-                  { key: '⌘←  /  ⌘→', desc: 'Naspäť / Dopredu' },
-                  { key: '⌘D',        desc: 'Pridať záložku' },
-                  { key: '⌘F',        desc: 'Hľadať na stránke' },
-                  { key: '⌘⌥I',      desc: 'Vývojárske nástroje' },
-                  { key: '⌘⇧P',      desc: 'Password Vault' },
-                  { key: '⌘K',        desc: 'Nova AI Asistent' },
-                  { key: '⌘⇧N',      desc: 'Súkromné okno' },
+                  { key: '⌘T',        desc: T.shortcutNewTab },
+                  { key: '⌘W',        desc: T.shortcutCloseTab },
+                  { key: '⌘L',        desc: T.shortcutFocus },
+                  { key: '⌘R',        desc: T.shortcutReload },
+                  { key: '⌘⇧R',      desc: T.shortcutHardReload },
+                  { key: '⌘←  /  ⌘→', desc: T.shortcutNavBackFwd },
+                  { key: '⌘D',        desc: T.shortcutBookmark },
+                  { key: '⌘F',        desc: T.shortcutFind },
+                  { key: '⌘⌥I',      desc: T.shortcutDevTools },
+                  { key: '⌘⇧P',      desc: T.shortcutVault },
+                  { key: '⌘K',        desc: T.shortcutAI },
+                  { key: '⌘⇧N',      desc: T.shortcutPrivate },
                 ].map(s => (
                   <div key={s.key} className="flex items-center justify-between px-5 py-3 bg-white/5 rounded-2xl border border-white/10">
                     <span className="text-xs text-white/70">{s.desc}</span>
