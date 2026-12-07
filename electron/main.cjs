@@ -397,17 +397,26 @@ function createWindow() {
   mainWindow.on("move", relayoutView);
 
   // Clear renderer-side browsing history when clearHistoryOnExit is on.
-  // Done here (before window destruction) so executeJavaScript is always reachable.
-  // On non-macOS, windows close before before-quit fires, so this is the only
-  // reliable place. On macOS Cmd+Q, before-quit fires first (window still open)
-  // then close fires — both paths end up here.
-  mainWindow.on("close", () => {
+  // Uses event.preventDefault() to hold the window open until executeJavaScript
+  // completes (or times out after 2 s), then calls destroy() to actually close.
+  // destroy() bypasses the 'close' event so this handler does not fire twice.
+  // On non-macOS: windows close before before-quit → this is the only reliable place.
+  // On macOS Cmd+Q: before-quit fires first (clears session data), then 'close' fires
+  //   here and clears nova_history_v1. Both paths complete correctly.
+  // Bookmarks (nova_bookmarks_v2), theme (nova_theme), vault and settings are
+  // stored in different places and are intentionally NOT touched.
+  mainWindow.on("close", async (event) => {
     if (!settingsStore.get('clearHistoryOnExit')) return;
-    if (!mainWindow?.webContents?.isDestroyed()) {
-      mainWindow.webContents
-        .executeJavaScript("localStorage.removeItem('nova_history_v1')")
-        .catch(() => {});
-    }
+    if (mainWindow?.webContents?.isDestroyed()) return;
+    event.preventDefault(); // hold the window open while JS runs
+    try {
+      const jsPromise = mainWindow.webContents.executeJavaScript(
+        "localStorage.removeItem('nova_history_v1')"
+      );
+      // 2-second safety timeout — if renderer is unresponsive we still close
+      await Promise.race([jsPromise, new Promise(r => setTimeout(r, 2000))]);
+    } catch {}
+    mainWindow.destroy(); // close without re-triggering 'close'
   });
 
   // ── Global keyboard shortcuts ─────────────────────────────────
@@ -503,6 +512,13 @@ function createWindow() {
     if (PERM_ALWAYS_ALLOW.has(permission)) return callback(true);
     if (PERM_ALWAYS_BLOCK.has(permission)) return callback(false);
 
+    // display-capture: setDisplayMediaRequestHandler is the single decision point.
+    // The permission handler only enforces 'block'; 'ask'/'allow' defer to the
+    // display media handler so the user sees exactly one dialog, not two.
+    if (permission === 'display-capture') {
+      return callback(settingsStore.get('defaultScreenCapture') !== 'block');
+    }
+
     const settingKey = PERM_SETTINGS[permission];
     const setting = settingKey ? (settingsStore.get(settingKey) || 'ask') : 'block';
     if (setting === 'allow') return callback(true);
@@ -517,8 +533,7 @@ function createWindow() {
     if (!mainWindow) return callback(false);
     const permNames = {
       notifications: 'Oznámenia', geolocation: 'Poloha',
-      camera: 'Kamera', microphone: 'Mikrofón',
-      'display-capture': 'Zdieľanie obrazovky', media: 'Kamera / Mikrofón',
+      camera: 'Kamera', microphone: 'Mikrofón', media: 'Kamera / Mikrofón',
     };
     try {
       const { response, checkboxChecked } = await dialog.showMessageBox(mainWindow, {
@@ -538,24 +553,54 @@ function createWindow() {
   });
 
   // ── Screen sharing source selection (Electron 17+) ────────────────────────────
-  // setPermissionRequestHandler controls whether the site may request display media.
-  // setDisplayMediaRequestHandler controls WHAT actually gets shared (source picker).
-  // Without this handler, Electron auto-shows the OS picker — which bypasses our
-  // per-setting and session-memory checks. With it, we have full control.
+  // setPermissionRequestHandler for display-capture only gates 'block'; all 'ask'
+  // logic lives here so the user sees exactly ONE dialog for a screen-share request.
+  // Origin is derived from the top-level frame to prevent spoofing by iframes.
+  let _displayMediaDialogOpen = false; // guard against concurrent requests
+
   novaSession.setDisplayMediaRequestHandler(async (request, callback) => {
     const setting = settingsStore.get('defaultScreenCapture') || 'block';
-    if (setting === 'block') return callback({}); // reject — no sources
+    if (setting === 'block') return callback({}); // permission handler also blocks; double-check
 
-    // For 'ask': check session memory set by the permission handler above
+    // Derive origin from the top-level frame (iframe origin can't spoof the site's identity)
+    const topUrl = request.frame?.top?.url || request.frame?.url || '';
+    let origin = '';
+    try { origin = new URL(topUrl).origin; } catch {}
+    const memKey = `${origin}:display-capture`;
+
     if (setting === 'ask') {
-      let origin = '';
-      try { origin = new URL(request.frame?.url || '').origin; } catch {}
-      const remembered = permissionDecisions.get(`${origin}:display-capture`);
-      if (remembered === false) return callback({}); // remembered deny
-      // remembered true or not yet decided: fall through to system picker
+      const remembered = permissionDecisions.get(memKey);
+      if (remembered === false) return callback({}); // remembered deny — no picker
+
+      if (remembered !== true) {
+        // Show dialog exactly once; concurrent requests are denied while dialog is open
+        if (_displayMediaDialogOpen) return callback({});
+        _displayMediaDialogOpen = true;
+        try {
+          if (!mainWindow) return callback({});
+          const { response, checkboxChecked } = await dialog.showMessageBox(mainWindow, {
+            type: 'question',
+            buttons: ['Vybrať zdroj', 'Blokovať'],
+            defaultId: 1,
+            cancelId: 1,
+            checkboxLabel: 'Zapamätať si pre túto stránku',
+            checkboxChecked: false,
+            title: 'Zdieľanie obrazovky',
+            message: `"${origin || 'Neznáma stránka'}" žiada o zdieľanie obrazovky`,
+            detail: 'Po potvrdení vyberiete presné okno alebo celú obrazovku.',
+          });
+          const granted = response === 0;
+          if (checkboxChecked) permissionDecisions.set(memKey, granted);
+          if (!granted) return callback({}); // user denied — no picker
+        } catch {
+          return callback({});
+        } finally {
+          _displayMediaDialogOpen = false;
+        }
+      }
     }
 
-    // Allow with the OS system picker so the user explicitly selects a window/screen
+    // User allowed (or setting === 'allow'): OS system picker selects the actual source
     callback({}, { useSystemPicker: true });
   });
 
