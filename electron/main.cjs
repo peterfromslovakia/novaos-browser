@@ -521,11 +521,21 @@ function createWindow() {
     if (PERM_ALWAYS_ALLOW.has(permission)) return callback(true);
     if (PERM_ALWAYS_BLOCK.has(permission)) return callback(false);
 
-    // display-capture: setDisplayMediaRequestHandler is the single decision point.
-    // The permission handler only enforces 'block'; 'ask'/'allow' defer to the
-    // display media handler so the user sees exactly one dialog, not two.
+    // display-capture: setDisplayMediaRequestHandler handles dialog + OS picker.
+    // We enforce 'block' and remembered denials here because this permission covers
+    // BOTH navigator.mediaDevices.getDisplayMedia() AND the legacy getUserMedia()
+    // with chromeMediaSource constraints — setDisplayMediaRequestHandler may not
+    // intercept the getUserMedia path, so early denial here is the safe gate.
     if (permission === 'display-capture') {
-      return callback(settingsStore.get('defaultScreenCapture') !== 'block');
+      const captureSetting = settingsStore.get('defaultScreenCapture') || 'block';
+      if (captureSetting === 'block') return callback(false);
+      if (captureSetting === 'ask') {
+        let capOrigin = '';
+        try { capOrigin = new URL(webContents.getURL()).origin; } catch {}
+        const remembered = permissionDecisions.get(`${capOrigin}:display-capture`);
+        if (remembered === false) return callback(false); // remembered deny gates both API paths
+      }
+      return callback(true); // 'allow' or 'ask' first-time — display media handler takes over
     }
 
     const settingKey = PERM_SETTINGS[permission];
@@ -562,16 +572,19 @@ function createWindow() {
   });
 
   // ── Screen sharing source selection (Electron 17+) ────────────────────────────
-  // setPermissionRequestHandler for display-capture only gates 'block'; all 'ask'
-  // logic lives here so the user sees exactly ONE dialog for a screen-share request.
-  // Origin is derived from the top-level frame to prevent spoofing by iframes.
+  // Registered WITHOUT useSystemPicker opts, so this handler is ALWAYS invoked.
+  // (Registering with opts={useSystemPicker:true} would bypass the handler on macOS 15+.)
+  // Denial uses callback(null) — the only documented form; callback({}) is not specified.
+  // Allow uses callback({}, {useSystemPicker:true}) — empty streams Object + OS picker.
+  // The streams arg is ignored when useSystemPicker:true is set; null is not used for
+  // allow because null always denies per the Electron docs.
   let _displayMediaDialogOpen = false; // guard against concurrent requests
 
   novaSession.setDisplayMediaRequestHandler(async (request, callback) => {
     const setting = settingsStore.get('defaultScreenCapture') || 'block';
-    if (setting === 'block') return callback({}); // permission handler also blocks; double-check
+    if (setting === 'block') return callback(null); // double-check; permission handler denies first
 
-    // Derive origin from the top-level frame (iframe origin can't spoof the site's identity)
+    // Top-level frame origin — iframe cannot spoof the site's displayed identity
     const topUrl = request.frame?.top?.url || request.frame?.url || '';
     let origin = '';
     try { origin = new URL(topUrl).origin; } catch {}
@@ -579,17 +592,16 @@ function createWindow() {
 
     if (setting === 'ask') {
       const remembered = permissionDecisions.get(memKey);
-      if (remembered === false) return callback({}); // remembered deny — no picker, no dialog
-      // remembered === true: skip dialog entirely, go straight to OS picker below.
-      // The permission handler for display-capture never shows a dialog itself, so
-      // remembered=true means exactly one interaction total (the first-time dialog here).
+      // remembered=false is already blocked by permission handler; check here for defense-in-depth
+      if (remembered === false) return callback(null);
+      // remembered=true: skip dialog, go directly to OS picker (zero extra confirmation dialogs)
 
       if (remembered !== true) {
-        // Show dialog exactly once; concurrent requests are denied while dialog is open
-        if (_displayMediaDialogOpen) return callback({});
+        // Show dialog exactly once; concurrent requests denied while dialog is open
+        if (_displayMediaDialogOpen) return callback(null);
         _displayMediaDialogOpen = true;
         try {
-          if (!mainWindow) return callback({});
+          if (!mainWindow) return callback(null);
           const { response, checkboxChecked } = await dialog.showMessageBox(mainWindow, {
             type: 'question',
             buttons: ['Vybrať zdroj', 'Blokovať'],
@@ -603,16 +615,16 @@ function createWindow() {
           });
           const granted = response === 0;
           if (checkboxChecked) permissionDecisions.set(memKey, granted);
-          if (!granted) return callback({}); // user denied — no picker
+          if (!granted) return callback(null); // user denied — no OS picker
         } catch {
-          return callback({});
+          return callback(null);
         } finally {
           _displayMediaDialogOpen = false;
         }
       }
     }
 
-    // User allowed (or setting === 'allow'): OS system picker selects the actual source
+    // Allow: OS system picker lets user select the exact source
     callback({}, { useSystemPicker: true });
   });
 
