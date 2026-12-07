@@ -13,6 +13,8 @@
 
 macOS desktop browser built with Electron and React. Liquid Glass UI, tab isolation, ad blocking, local password vault, Claude AI sidebar.
 
+![NovaOS Browser](assets/screenshot.png)
+
 ## Features
 
 - **Tabs** — each tab runs in its own `BrowserView` with `sandbox: true` and `contextIsolation: true`
@@ -106,6 +108,8 @@ Don't open a public issue for security bugs. The sensitive areas are:
 [![Node](https://img.shields.io/badge/node-20%2B-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 
 macOS desktopový prehliadač na báze Electron a React. Liquid Glass UI, izolácia tabov, blokovanie reklám, lokálny trezor hesiel, Claude AI sidebar.
+
+![NovaOS Browser](assets/screenshot.png)
 
 ## Funkcie
 
