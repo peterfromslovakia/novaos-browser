@@ -34,3 +34,4 @@ nova-*-test*.mjs
 # Logs
 *.log
 npm-debug.log*
+CLAUDE.md
