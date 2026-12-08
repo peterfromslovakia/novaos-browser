@@ -1,9 +1,10 @@
 # NovaOS Browser
 
 [![CI](https://github.com/peterfromslovakia/novaos-browser/actions/workflows/ci.yml/badge.svg)](https://github.com/peterfromslovakia/novaos-browser/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/peterfromslovakia/novaos-browser)](https://github.com/peterfromslovakia/novaos-browser/releases/latest)
 [![Electron](https://img.shields.io/badge/Electron-39-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![Platform](https://img.shields.io/badge/platform-macOS-lightgrey?logo=apple)](https://www.apple.com/macos/)
-[![Node](https://img.shields.io/badge/node-20%2B-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![Node](https://img.shields.io/badge/node-22%2B-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 
 ---
 
@@ -15,6 +16,12 @@ macOS desktop browser built with Electron and React. Liquid Glass UI, tab isolat
 
 ![NovaOS Browser](assets/screenshot.png)
 
+## Download
+
+**[Latest release →](https://github.com/peterfromslovakia/novaos-browser/releases/latest)**
+
+macOS arm64 (Apple Silicon). After install, run once: `xattr -cr "/Applications/NovaOS Browser.app"`
+
 ## Features
 
 - **Tabs** — each tab runs in its own `BrowserView` with `sandbox: true` and `contextIsolation: true`
@@ -23,6 +30,7 @@ macOS desktop browser built with Electron and React. Liquid Glass UI, tab isolat
 - **Autofill** — two-step: BrowserView signals → user confirms in UI → credentials sent
 - **Claude AI sidebar** — page Q&A, summarization; bring your own API key
 - **DNS-over-HTTPS** — Cloudflare, Google, Quad9 or custom
+- **Multilanguage UI** — Slovak, English, Czech, German
 - **Permissions** — per-origin decisions with session memory; screen sharing blocked by default
 - **Cookie strict mode** — strips third-party Cookie/Set-Cookie headers at network layer
 - **HTTPS-only** — redirects HTTP → HTTPS with fallback dialog on failure
@@ -39,7 +47,7 @@ macOS desktop browser built with Electron and React. Liquid Glass UI, tab isolat
 ## Requirements
 
 - macOS 12+ (Monterey or later)
-- Node.js 20+
+- Node.js 22+
 - npm 10+
 
 > Windows and Linux are not supported.
@@ -103,13 +111,20 @@ Don't open a public issue for security bugs. The sensitive areas are:
 # NovaOS Browser <a name="novaos-browser-sk"></a>
 
 [![CI](https://github.com/peterfromslovakia/novaos-browser/actions/workflows/ci.yml/badge.svg)](https://github.com/peterfromslovakia/novaos-browser/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/peterfromslovakia/novaos-browser)](https://github.com/peterfromslovakia/novaos-browser/releases/latest)
 [![Electron](https://img.shields.io/badge/Electron-39-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![Platform](https://img.shields.io/badge/platform-macOS-lightgrey?logo=apple)](https://www.apple.com/macos/)
-[![Node](https://img.shields.io/badge/node-20%2B-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![Node](https://img.shields.io/badge/node-22%2B-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
 
 macOS desktopový prehliadač na báze Electron a React. Liquid Glass UI, izolácia tabov, blokovanie reklám, lokálny trezor hesiel, Claude AI sidebar.
 
 ![NovaOS Browser](assets/screenshot.png)
+
+## Stiahnutie
+
+**[Najnovší release →](https://github.com/peterfromslovakia/novaos-browser/releases/latest)**
+
+macOS arm64 (Apple Silicon). Po inštalácii spusti raz: `xattr -cr "/Applications/NovaOS Browser.app"`
 
 ## Funkcie
 
@@ -119,6 +134,7 @@ macOS desktopový prehliadač na báze Electron a React. Liquid Glass UI, izolá
 - **Autofill** — dvojkrokový: BrowserView signalizuje → používateľ potvrdí v UI → poverenia odoslané
 - **Claude AI sidebar** — Q&A na stránke, sumarizácia; vlastný API kľúč
 - **DNS-over-HTTPS** — Cloudflare, Google, Quad9 alebo vlastný resolver
+- **Viacjazyčné UI** — Slovenčina, Angličtina, Čeština, Nemčina
 - **Oprávnenia** — rozhodnutia per-origin so session pamäťou; zdieľanie obrazovky blokované predvolene
 - **Strict cookies** — odstraňuje Cookie/Set-Cookie hlavičky tretích strán na sieťovej vrstve
 - **Len HTTPS** — presmeruje HTTP → HTTPS s dialógom zálohy pri zlyhaní
@@ -135,7 +151,7 @@ macOS desktopový prehliadač na báze Electron a React. Liquid Glass UI, izolá
 ## Požiadavky
 
 - macOS 12+ (Monterey alebo novší)
-- Node.js 20+
+- Node.js 22+
 - npm 10+
 
 > Windows a Linux nie sú podporované.
