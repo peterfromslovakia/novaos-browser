@@ -20,7 +20,12 @@ macOS desktop browser built with Electron and React. Liquid Glass UI, tab isolat
 
 **[Latest release →](https://github.com/peterfromslovakia/novaos-browser/releases/latest)**
 
-macOS arm64 (Apple Silicon). After install, run once: `xattr -cr "/Applications/NovaOS Browser.app"`
+macOS arm64 (Apple Silicon). After install, first launch: **right-click → Open** (macOS Gatekeeper warning for unsigned apps).
+
+Or remove the quarantine flag in Terminal:
+```bash
+xattr -dr com.apple.quarantine "/Applications/NovaOS Browser.app"
+```
 
 ## Features
 
@@ -71,8 +76,10 @@ npx tsc --noEmit   # type check
 
 ```bash
 npm run build      # Vite production build → dist/
-npm run dist       # package as .dmg (Electron Builder)
+npm run dist       # Vite + electron-builder + ad-hoc codesign + DMG
 ```
+
+Releases are built automatically by GitHub Actions on every `v*` tag push.
 
 ## Config
 
@@ -88,7 +95,7 @@ API key: stored in macOS Keychain via `safeStorage`, not in the settings file.
 | Cookie strict mode | Doesn't purge cookies set before the mode was enabled |
 | clearHistoryOnExit | Depends on a 2s IPC round-trip to renderer; may not clear if renderer is unresponsive |
 | Screen sharing (getUserMedia/chromeMediaSource) | Blocked at permission level; `setDisplayMediaRequestHandler` may not intercept this path |
-| Code signing | Dev builds are unsigned; notarization not set up |
+| Code signing | Ad-hoc signed only; not notarized — first launch requires right-click → Open |
 | Reader mode | Not implemented |
 
 ## Contributing
@@ -124,7 +131,12 @@ macOS desktopový prehliadač na báze Electron a React. Liquid Glass UI, izolá
 
 **[Najnovší release →](https://github.com/peterfromslovakia/novaos-browser/releases/latest)**
 
-macOS arm64 (Apple Silicon). Po inštalácii spusti raz: `xattr -cr "/Applications/NovaOS Browser.app"`
+macOS arm64 (Apple Silicon). Pri prvom spustení: **pravý klik → Otvoriť** (macOS Gatekeeper upozornenie pre nepodpísané apky).
+
+Alebo odstraň quarantine flag v Terminali:
+```bash
+xattr -dr com.apple.quarantine "/Applications/NovaOS Browser.app"
+```
 
 ## Funkcie
 
@@ -175,8 +187,10 @@ npx tsc --noEmit   # typová kontrola
 
 ```bash
 npm run build      # Vite produkčný build → dist/
-npm run dist       # balík ako .dmg (Electron Builder)
+npm run dist       # Vite + electron-builder + ad-hoc codesign + DMG
 ```
+
+Releases sa buildujú automaticky cez GitHub Actions pri každom `v*` tagu.
 
 ## Konfigurácia
 
@@ -192,7 +206,7 @@ API kľúč: uložený v macOS Keychain cez `safeStorage`, nie v súbore nastave
 | Strict cookies | Neodstraňuje cookies nastavené pred zapnutím módu |
 | clearHistoryOnExit | Závisí od 2s IPC round-tripu na renderer; nemusí vymazať pri neodpovedajúcom rendereri |
 | Zdieľanie obrazovky (getUserMedia/chromeMediaSource) | Blokované na úrovni oprávnení; `setDisplayMediaRequestHandler` nemusí zachytiť túto cestu |
-| Podpisovanie kódu | Dev buildy sú nepodpísané; notarizácia nie je nastavená |
+| Podpisovanie kódu | Len ad-hoc podpis; bez notarizácie — prvé spustenie vyžaduje pravý klik → Otvoriť |
 | Čitateľský mód | Nie je implementovaný |
 
 ## Prispievanie
