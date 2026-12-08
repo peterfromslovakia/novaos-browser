@@ -51,7 +51,10 @@ const App: React.FC = () => {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isDownloadsOpen, setIsDownloadsOpen] = useState(false);
   const [browsingHistory, setBrowsingHistory] = useState<HistoryEntry[]>(() => {
-    try { return JSON.parse(localStorage.getItem('nova_history_v1') || '[]'); } catch { return []; }
+    try {
+      const data = JSON.parse(localStorage.getItem('nova_history_v1') || '[]');
+      return Array.isArray(data) ? data : [];
+    } catch { return []; }
   });
   const [downloads, setDownloads] = useState<Download[]>([]);
   const addressBarRef = useRef<HTMLInputElement>(null);
