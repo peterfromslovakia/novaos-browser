@@ -2,14 +2,22 @@
 set -e
 
 VERSION=$(node -p "require('./package.json').version")
-APP="release/mac-arm64/NovaOS Browser.app"
-DMG="release/NovaOS Browser-${VERSION}-arm64.dmg"
+ARCH=$(uname -m)
+if [ "$ARCH" = "arm64" ]; then
+  APP="release/mac-arm64/NovaOS Browser.app"
+  DMG="release/NovaOS Browser-${VERSION}-arm64.dmg"
+  BUILDER_ARCH="--arm64"
+else
+  APP="release/mac/NovaOS Browser.app"
+  DMG="release/NovaOS Browser-${VERSION}-x64.dmg"
+  BUILDER_ARCH="--x64"
+fi
 
 echo "▶ Building Vite..."
 npm run build
 
-echo "▶ Packaging with electron-builder (zip only)..."
-npx electron-builder --mac zip --arch arm64
+echo "▶ Packaging with electron-builder (zip only, arch: $ARCH)..."
+npx electron-builder --mac zip $BUILDER_ARCH
 
 echo "▶ Ad-hoc signing .app..."
 codesign --force --deep --sign - "${APP}"
