@@ -17,7 +17,7 @@ echo "▶ Building Vite..."
 npm run build
 
 echo "▶ Packaging with electron-builder (zip only, arch: $ARCH)..."
-npx electron-builder --mac zip $BUILDER_ARCH
+npx electron-builder --mac zip $BUILDER_ARCH --publish=never
 
 echo "▶ Ad-hoc signing .app..."
 codesign --force --deep --sign - "${APP}"
