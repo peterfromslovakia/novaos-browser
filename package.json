@@ -14,8 +14,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "start": "electron .",
-    "dist": "npm run build && electron-builder --mac",
-    "dist:dmg": "npm run build && electron-builder --mac dmg",
+    "dist": "bash scripts/build-mac.sh",
+    "dist:dmg": "bash scripts/build-mac.sh",
     "dist:all": "npm run build && electron-builder --mac --publish=never"
   },
   "build": {
