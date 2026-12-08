@@ -1,0 +1,55 @@
+name: Release macOS
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag (e.g. v1.0.3)'
+        required: true
+
+jobs:
+  build-macos:
+    name: Build macOS DMG
+    runs-on: macos-14
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build + sign + package DMG
+        run: bash scripts/build-mac.sh
+
+      - name: Get version
+        id: version
+        run: echo "version=$(node -p \"require('./package.json').version\")" >> $GITHUB_OUTPUT
+
+      - name: Upload DMG to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name || inputs.version }}
+          name: "v${{ steps.version.outputs.version }}"
+          draft: false
+          prerelease: false
+          files: |
+            release/NovaOS Browser-${{ steps.version.outputs.version }}-arm64.dmg
+          body: |
+            ## NovaOS Browser v${{ steps.version.outputs.version }}
+
+            ### Inštalácia
+            1. Stiahni DMG, otvor, pretiahnni do Applications
+            2. Prvé spustenie: **pravý klik → Otvoriť** (macOS Gatekeeper pre nepodpísané apky)
+            3. Alebo v Terminali: `xattr -dr com.apple.quarantine "/Applications/NovaOS Browser.app"`
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
